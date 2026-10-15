@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111c23">
+  <title>游城拓荒 · 卡牌交互原型</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23d7b578' d='M20 2 37 12v17L20 39 3 29V12Zm0 7L9 16v9l11 7 11-7v-9Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="cards.js"></script>
+  <script defer src="game-state.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="游城拓荒首页"><span class="brand-mark">N</span><span>游城拓荒<small>NOMAD CITY / THE FOUNDERS</small></span></a>
+      <div class="top-divider"></div><span class="edition">卡牌交互实验室 <span> / 01</span></span>
+      <span class="prototype-tag"><i></i> 本地原型</span>
+      <button class="icon-button" id="motion" aria-pressed="false" title="切换简化动画">◌ <span>简化动画</span></button>
+    </header>
+
+    <main class="workspace">
+      <section class="arena" aria-label="卡牌对局桌面">
+        <div class="arena-text"><span class="eyebrow">COLUMBIA · FRONTIER OPERATIONS</span><h1>荒野之上，<em>落子成城。</em></h1><p>一次探索，一次建设。你的下一步，由你决定。</p></div>
+        <div class="table-label"><span class="live-dot"></span> 拓荒指挥台 <span class="table-id">NC—004 / SANDBOX</span></div>
+
+        <div class="tabletop" aria-hidden="true">
+          <div class="map-grid"></div><div class="map-orbit orbit-one"></div><div class="map-orbit orbit-two"></div>
+          <svg class="map-routes" viewBox="0 0 1000 520" preserveAspectRatio="none"><g fill="none" stroke="currentColor"><path d="M0 240 140 240 245 135 410 135 520 245 725 245 875 95 1000 95M90 520 230 380 400 380 520 260 700 440 1000 440M0 70 210 70 310 170 310 360M720 0 720 100 870 250 870 520"/><path stroke-dasharray="4 8" d="M0 460 180 460 450 190 610 190 800 0"/></g><g fill="currentColor"><circle cx="245" cy="135" r="5"/><circle cx="725" cy="245" r="5"/><circle cx="230" cy="380" r="5"/><circle cx="870" cy="250" r="5"/></g></svg>
+          <div class="map-coordinate coord-a">A—03 <span>UNEXPLORED</span></div><div class="map-coordinate coord-b">R—01 <span>FRONTIER</span></div>
+        </div>
+
+        <div class="drop-zone" id="drop-zone" role="region" aria-label="出牌区域">
+          <div class="zone-corner tl"></div><div class="zone-corner tr"></div><div class="zone-corner bl"></div><div class="zone-corner br"></div>
+          <div class="zone-prompt" id="zone-prompt"><span class="zone-emblem">⌁</span><h2 id="zone-title">部署你的下一步</h2><p id="zone-description">将手牌拖入此处，开始拓荒</p><span class="zone-caption">DEPLOYMENT ZONE</span></div>
+          <div class="played-cards" id="played-cards" aria-label="已打出的卡牌"></div>
+        </div>
+
+        <div class="hand-heading"><span><i></i> 你的手牌 <b id="hand-count">5</b><span class="muted"> / 10</span></span><small>悬停查看 · 拖拽出牌 · Esc 取消</small></div>
+        <div class="hand" id="hand" aria-label="你的手牌"></div>
+        <div class="empty-hand" id="empty-hand" hidden>手牌已用尽，抽取一张牌继续探索。</div>
+        <div class="table-footer"><span>◇ 演示卡牌 · 非正式规则数值</span><span id="status" role="status" aria-live="polite">指挥台就绪</span><span class="footer-code">EST. 1097</span></div>
+      </section>
+
+      <aside class="sidebar" aria-label="演示控制台">
+        <div class="session-heading"><span class="eyebrow">FIELD NOTES</span><h2>拓荒记录<span>01</span></h2></div>
+        <div class="session-stats"><div><span>已部署</span><strong id="played-count">00</strong></div><div><span>待探索</span><strong id="deck-count">10</strong></div></div>
+        <ol class="event-log" id="event-log" aria-label="操作记录" aria-live="polite"></ol>
+        <div class="deck-panel"><button class="deck" id="deck" aria-label="从牌堆抽一张牌"><span class="deck-border"><span class="deck-monogram">N</span><span>NOMAD CITY</span><small>THE FOUNDERS</small></span></button><div class="deck-shadow"></div><p>未知，等待揭晓。</p><button class="draw-button" id="draw">抽一张牌 <span>↗</span></button></div>
+        <button class="reset-button" id="reset">↺ <span>重新开始演示</span></button>
+        <p class="sidebar-note">CARD INTERACTION PROTOTYPE<br>探索 · 建设 · 影响力</p>
+      </aside>
+    </main>
+  </div>
+  <noscript><div class="noscript">请启用 JavaScript 后体验卡牌交互。所有文件均可离线运行。</div></noscript>
+</body>
+</html>
