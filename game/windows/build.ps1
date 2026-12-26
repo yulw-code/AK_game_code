@@ -189,7 +189,15 @@ function Test-BundledWindow([string] $Directory) {
     [IO.File]::Copy((Join-Path $work 'WindowCheck.exe'), $binary, $false)
     $log = Join-Path $Directory 'qa-window\check.log'
     foreach ($scenario in @('solo', 'resume', 'lobby', 'import')) {
-        $process = Start-Process -FilePath $binary -WindowStyle Hidden -WorkingDirectory $Directory -ArgumentList $scenario -PassThru
+        # Launch the temporary helper directly. Shell activation can block
+        # before returning a process handle, making the exit timeout useless.
+        $info = [Diagnostics.ProcessStartInfo]::new($binary)
+        $info.WorkingDirectory = $Directory
+        $info.UseShellExecute = $false
+        $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+        $info.CreateNoWindow = $true
+        $info.ArgumentList.Add($scenario)
+        $process = [Diagnostics.Process]::Start($info)
         if (-not $process.WaitForExit(45000)) { throw "离线窗口测试超时 $scenario" }
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding utf8 -Tail 1 | Write-Host }
         if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $log)) {
