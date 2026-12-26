@@ -1,0 +1,5 @@
+# Keep packaged text bytes stable across checkouts. The Windows guide uses CRLF.
+* text=auto eol=lf
+开始游戏.txt text eol=crlf
+*.png binary
+*.jpg binary

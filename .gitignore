@@ -1,0 +1,14 @@
+# Local player data and desktop smoke logs
+/release/*/userdata/
+/release/*/FrontierSmoke.log
+/FrontierSmoke.log
+
+# Release assets, game saves and temporary development tools
+/release/
+/tmp/
+**/userdata/
+**/__pycache__/
+*.pyc
+/game/windows/bin/
+/game/windows/obj/
+/FrontierWindowSmoke.log

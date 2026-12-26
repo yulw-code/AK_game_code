@@ -1,0 +1,771 @@
+{
+  "version": 1,
+  "scope": "游城拓荒：铸基者 · 基础事件及同名企业替换对照",
+  "coordinates": {
+    "pathBase": "project root",
+    "origin": "top-left",
+    "unit": "px",
+    "box": [
+      "x",
+      "y",
+      "w",
+      "h"
+    ],
+    "rotate": "clockwise degrees after crop",
+    "pdfPageBase": 1,
+    "printPage": "印刷页码。PDF 合页用 page 选页，整页按 scaleTo 渲染后取 box。"
+  },
+  "sources": {
+    "photo11": {
+      "path": "shared/游城拓荒/06_实拍参考/cv37222941_11.jpg",
+      "sha256": "a1ef48c6406154be30bffb788706a65bbdff680ee11ce138ce93edb42b4cc1b4",
+      "bytes": 1056223,
+      "width": 2400,
+      "height": 1800,
+      "runtimePath": "game/assets/styles-11.jpg"
+    },
+    "photo10": {
+      "path": "游城拓荒官方桌游-图片素材汇总（56张含来源说明）.zip",
+      "entry": "shared/游城拓荒/04_图片素材/B站专栏_实拍图/cv37222941_初次跟朋友游玩桌游游城拓荒评测_10.jpg",
+      "width": 4032,
+      "height": 3024,
+      "bytes": 2348202,
+      "sha256": "42149de4f30a3e1b1e6ac89fea13ddd1f3c0d3dec6131620bddcf53ba860572e",
+      "note": "尺寸、字节和散列均对应压缩包内的 entry。"
+    },
+    "guide1": {
+      "path": "shared/游城拓荒/04_官方图片素材/规则书内页/官方公告长图/拓荒指南_企业家定制版1.jpg",
+      "sha256": "95ac22fd1b69273c1a6896947b61e506a31745cd9653dcdea646057e78d6b608",
+      "bytes": 7422925,
+      "width": 1000,
+      "height": 12059
+    },
+    "manual": {
+      "path": "shared/游城拓荒/02_规则书原文/游城拓荒铸基者-规则书20230803(官网电子版).pdf",
+      "sha256": "6b87c026e317606de2324276ff117480b8e104f5b925a21d43b95af176ddbf42",
+      "bytes": 10434403,
+      "format": "pdf",
+      "scaleTo": 3342,
+      "width": 3342,
+      "height": 1689
+    },
+    "faq": {
+      "path": "shared/游城拓荒/02_规则书原文/铸基者FAQ_Vol2_20240412.jpg",
+      "sha256": "81943391fc0aa19d2449ba9b8af9040b9629f52482e6ecb807f4a05a1fa3c6f0",
+      "bytes": 2570597,
+      "width": 1000,
+      "height": 4819
+    },
+    "errata": {
+      "path": "shared/游城拓荒/02_规则书原文/铸基者勘误公告20231215.jpg",
+      "sha256": "fad423390bc4a80274f2908a4a97cfe218d7020da5722b13281ca3a732082bad",
+      "bytes": 5640746,
+      "width": 1000,
+      "height": 10593
+    },
+    "frame14": {
+      "path": "shared/游城拓荒/04_官方图片素材/视频帧/开箱与流程演示关键帧/frame_014.jpg",
+      "sha256": "c99f9fb12deb3c8982a0436593e95e506ead4d46162627cb03bc332acb1632b8",
+      "bytes": 56962,
+      "width": 640,
+      "height": 360
+    }
+  },
+  "deck": {
+    "baseCount": {
+      "green": 6,
+      "yellow": 10,
+      "red": 6
+    },
+    "verifiedCount": {
+      "green": 2,
+      "yellow": 4,
+      "red": 1
+    },
+    "remainingCount": {
+      "green": 4,
+      "yellow": 6,
+      "red": 5
+    },
+    "select": 1,
+    "resourceKey": {
+      "rock": "源岩",
+      "ore": "源石",
+      "iron": "异铁",
+      "cash": "金券",
+      "score": "胜利点",
+      "pure": "至纯源石"
+    },
+    "note": "resource 与 amount 是资源点产出。rewards、costs 同序，空对象表示未见该选项额外支付标记。行动路费另算。fourOnly 依据牌名旁的 4 标记，2 人沿用 3 人移除规则。yellow 对应橙色印刷。",
+    "evidence": [
+      "distribution",
+      "shuffle-rule",
+      "two-player-rule",
+      "resolve-rule",
+      "replacement-rule"
+    ]
+  },
+  "events": [
+    {
+      "id": "rich-rock",
+      "name": "富饶岩层",
+      "color": "green",
+      "resource": "rock",
+      "amount": 1,
+      "fourOnly": false,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "rock": 4
+        },
+        {
+          "ore": 3
+        }
+      ],
+      "story": null,
+      "prompt": "你的选择…",
+      "labels": [
+        null,
+        null
+      ],
+      "transcription": "title-and-numbers",
+      "face": "rich-rock"
+    },
+    {
+      "id": "nest",
+      "name": "清理虫巢",
+      "color": "green",
+      "resource": "iron",
+      "amount": 1,
+      "fourOnly": false,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "cash": 7
+        },
+        {
+          "ore": 3
+        }
+      ],
+      "story": null,
+      "prompt": "你的选择…",
+      "labels": [
+        null,
+        null
+      ],
+      "transcription": "title-and-numbers",
+      "face": "nest"
+    },
+    {
+      "id": "risk",
+      "name": "风险任务",
+      "color": "yellow",
+      "resource": "ore",
+      "amount": 1,
+      "fourOnly": false,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "iron": 3
+        },
+        {
+          "ore": 4
+        }
+      ],
+      "story": null,
+      "prompt": "你的选择…",
+      "labels": [
+        null,
+        null
+      ],
+      "transcription": "title-and-numbers",
+      "face": "risk",
+      "also": "risk-p07"
+    },
+    {
+      "id": "rock-field",
+      "name": "大型源岩场",
+      "color": "yellow",
+      "resource": "rock",
+      "amount": 1,
+      "fourOnly": false,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "rock": 5
+        },
+        {
+          "cash": 4,
+          "score": 1
+        }
+      ],
+      "story": "勘测队的信使迫不及待地将他们的发现带回了城中，新勘探的固源岩样本之纯度震惊了你手下的地质专家。这些优质的固源岩对于聚合剂市场的开拓有不小的价值。",
+      "prompt": "你的选择…",
+      "labels": [
+        "独享这片矿区，乘其他人还未发现这里",
+        "以部分开采权为代价，与聚合剂厂商合作"
+      ],
+      "transcription": "full",
+      "face": "rock-field"
+    },
+    {
+      "id": "ecosystem",
+      "name": "敌对生态圈",
+      "color": "yellow",
+      "resource": "iron",
+      "amount": 1,
+      "fourOnly": true,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "iron": 3
+        },
+        {
+          "rock": 2,
+          "score": 1
+        }
+      ],
+      "story": "一支来自萨尔贡的驮兽商队向勘探队提供了一则有趣的情报——一群铜钳铁背的巨磐蟹占据着一片比它们更坚硬的异铁矿。你也许可以占据这些异铁，但是恐怕需要经过其现在的主人的首肯。",
+      "prompt": "你的选择…",
+      "labels": [
+        "派一队佣兵和磐蟹“谈判”",
+        "雇佣商队里的萨尔贡术士役使这些大块头"
+      ],
+      "transcription": "full",
+      "face": "ecosystem"
+    },
+    {
+      "id": "cave",
+      "name": "洞穴和遗迹",
+      "color": "yellow",
+      "resource": "rock",
+      "amount": 1,
+      "fourOnly": false,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "rock": 5
+        },
+        {
+          "cash": 10
+        }
+      ],
+      "story": null,
+      "prompt": "你的选择…",
+      "labels": [
+        null,
+        null
+      ],
+      "transcription": "title-and-numbers",
+      "face": "cave"
+    },
+    {
+      "id": "platform",
+      "name": "采集平台残骸",
+      "color": "red",
+      "resource": "iron",
+      "amount": 1,
+      "fourOnly": false,
+      "costs": [
+        {},
+        {}
+      ],
+      "rewards": [
+        {
+          "rock": 4,
+          "ore": 3
+        },
+        {
+          "iron": 4,
+          "cash": 5
+        }
+      ],
+      "story": null,
+      "prompt": "你的选择…",
+      "labels": [
+        null,
+        null
+      ],
+      "transcription": "title-and-numbers",
+      "face": "platform"
+    }
+  ],
+  "enterpriseReplacements": [
+    {
+      "replaces": "cave",
+      "face": "cave-e",
+      "extraOption": 3,
+      "cost": {
+        "iron": 1
+      },
+      "effects": [
+        "选择 1 家企业",
+        "提升该企业合作等级"
+      ],
+      "otherOptions": [
+        1,
+        2
+      ]
+    },
+    {
+      "replaces": "platform",
+      "face": "platform-e",
+      "extraOption": 1,
+      "cost": {
+        "score": 1
+      },
+      "effects": [
+        "选择 1 家企业",
+        "提升该企业合作等级",
+        "触发该企业特效"
+      ],
+      "otherOptions": [
+        2,
+        3
+      ]
+    }
+  ],
+  "unresolved": [
+    {
+      "face": "unread-green",
+      "color": "green",
+      "name": null,
+      "resource": "ore",
+      "rewards": null,
+      "note": "开箱演示帧 014 的绿色牌右上可辨源石，标题、选项与数字失焦。仅作线索，未计入已核验牌。"
+    }
+  ],
+  "sprites": {
+    "compass-green": {
+      "id": "compass-green",
+      "name": "绿色事件罗盘",
+      "kind": "compass",
+      "source": "photo11",
+      "x": 2129,
+      "y": 5,
+      "w": 92,
+      "h": 92,
+      "box": [2129, 5, 92, 92],
+      "rotate": 0,
+      "color": "green"
+    },
+    "compass-green-large": {
+      "id": "compass-green-large",
+      "name": "绿色事件罗盘大图",
+      "kind": "compass-alt",
+      "source": "photo10",
+      "x": 3660,
+      "y": 1263,
+      "w": 136,
+      "h": 136,
+      "box": [3660, 1263, 136, 136],
+      "rotate": 0,
+      "color": "green"
+    },
+    "compass-yellow": {
+      "id": "compass-yellow",
+      "name": "黄色事件罗盘",
+      "kind": "compass",
+      "source": "photo11",
+      "x": 1066,
+      "y": 53,
+      "w": 92,
+      "h": 92,
+      "box": [1066, 53, 92, 92],
+      "rotate": 0,
+      "color": "yellow"
+    },
+    "compass-yellow-large": {
+      "id": "compass-yellow-large",
+      "name": "黄色事件罗盘大图",
+      "kind": "compass-alt",
+      "source": "photo10",
+      "x": 488,
+      "y": 2341,
+      "w": 136,
+      "h": 136,
+      "box": [488, 2341, 136, 136],
+      "rotate": 0,
+      "color": "yellow"
+    },
+    "compass-red": {
+      "id": "compass-red",
+      "name": "红色事件罗盘",
+      "kind": "compass",
+      "source": "photo11",
+      "x": 480,
+      "y": 90,
+      "w": 92,
+      "h": 92,
+      "box": [480, 90, 92, 92],
+      "rotate": 0,
+      "color": "red"
+    },
+    "compass-red-large": {
+      "id": "compass-red-large",
+      "name": "红色事件罗盘大图",
+      "kind": "compass-alt",
+      "source": "photo10",
+      "x": 172,
+      "y": 1214,
+      "w": 136,
+      "h": 136,
+      "box": [172, 1214, 136, 136],
+      "rotate": 0,
+      "color": "red"
+    },
+    "rock-field": {
+      "id": "rock-field",
+      "name": "大型源岩场",
+      "kind": "face",
+      "source": "guide1",
+      "x": 102,
+      "y": 10479,
+      "w": 797,
+      "h": 572,
+      "box": [102, 10479, 797, 572],
+      "rotate": 0,
+      "titleBox": [256, 10517, 268, 68],
+      "rewardBox": [199, 10848, 488, 155]
+    },
+    "ecosystem": {
+      "id": "ecosystem",
+      "name": "敌对生态圈",
+      "kind": "face",
+      "source": "guide1",
+      "x": 102,
+      "y": 11091,
+      "w": 797,
+      "h": 572,
+      "box": [102, 11091, 797, 572],
+      "rotate": 0,
+      "titleBox": [254, 11133, 297, 65],
+      "rewardBox": [199, 11479, 556, 114]
+    },
+    "event-needle": {
+      "id": "event-needle",
+      "name": "牌名左侧指针",
+      "kind": "mark",
+      "source": "guide1",
+      "x": 193,
+      "y": 10525,
+      "w": 60,
+      "h": 56,
+      "box": [193, 10525, 60, 56],
+      "rotate": 0
+    },
+    "four-only": {
+      "id": "four-only",
+      "name": "四人专用标记",
+      "kind": "mark",
+      "source": "guide1",
+      "x": 517,
+      "y": 11135,
+      "w": 34,
+      "h": 36,
+      "box": [517, 11135, 34, 36],
+      "rotate": 0
+    },
+    "your-choice": {
+      "id": "your-choice",
+      "name": "你的选择…",
+      "kind": "mark",
+      "source": "guide1",
+      "x": 195,
+      "y": 10781,
+      "w": 137,
+      "h": 72,
+      "box": [195, 10781, 137, 72],
+      "rotate": 0
+    },
+    "unread-green": {
+      "id": "unread-green",
+      "name": "未辨读绿牌",
+      "kind": "unresolved",
+      "source": "frame14",
+      "x": 384,
+      "y": 26,
+      "w": 170,
+      "h": 128,
+      "box": [384, 26, 170, 128],
+      "rotate": 0
+    },
+    "resolve-rule": {
+      "id": "resolve-rule",
+      "name": "探索结算勘误",
+      "kind": "rule",
+      "source": "errata",
+      "x": 135,
+      "y": 2594,
+      "w": 732,
+      "h": 117,
+      "box": [135, 2594, 732, 117],
+      "rotate": 0
+    },
+    "replacement-rule": {
+      "id": "replacement-rule",
+      "name": "22 张与扩展的同名替换",
+      "kind": "rule",
+      "source": "faq",
+      "x": 167,
+      "y": 1298,
+      "w": 743,
+      "h": 294,
+      "box": [167, 1298, 743, 294],
+      "rotate": 0
+    },
+    "rich-rock": {
+      "id": "rich-rock",
+      "name": "富饶岩层",
+      "kind": "face",
+      "source": "manual",
+      "x": 3004,
+      "y": 481,
+      "w": 186,
+      "h": 155,
+      "box": [3004, 481, 186, 155],
+      "rotate": -4.5,
+      "page": 1,
+      "printPage": "P01",
+      "note": "在配件列表，前牌略向右下倾斜，后方叠有绿牌背。",
+      "rewardBox": [3026, 587, 116, 29]
+    },
+    "nest": {
+      "id": "nest",
+      "name": "清理虫巢",
+      "kind": "face",
+      "source": "manual",
+      "x": 1246,
+      "y": 976,
+      "w": 222,
+      "h": 159,
+      "box": [1246, 976, 222, 159],
+      "rotate": 0,
+      "page": 3,
+      "printPage": "P04",
+      "note": "右上资源和下方选项带教学红框。",
+      "rewardBox": [1271, 1086, 131, 29]
+    },
+    "risk": {
+      "id": "risk",
+      "name": "风险任务",
+      "kind": "face",
+      "source": "manual",
+      "x": 947,
+      "y": 1042,
+      "w": 130,
+      "h": 93,
+      "box": [947, 1042, 130, 93],
+      "rotate": 0,
+      "page": 4,
+      "printPage": "P06",
+      "note": "橙色标题条，右上资源图有教学框。",
+      "rewardBox": [959, 1103, 109, 21]
+    },
+    "risk-p07": {
+      "id": "risk-p07",
+      "name": "风险任务 · 城市移动示例",
+      "kind": "face-alt",
+      "source": "manual",
+      "x": 1807,
+      "y": 1217,
+      "w": 115,
+      "h": 82,
+      "box": [1807, 1217, 115, 82],
+      "rotate": 0,
+      "page": 4,
+      "printPage": "P07",
+      "note": "图中标题条偏黄，左侧有红色指示线。"
+    },
+    "cave": {
+      "id": "cave",
+      "name": "洞穴和遗迹",
+      "kind": "face",
+      "source": "manual",
+      "x": 236,
+      "y": 584,
+      "w": 205,
+      "h": 147,
+      "box": [236, 584, 205, 147],
+      "rotate": 0,
+      "page": 9,
+      "printPage": "P16",
+      "note": "上排左侧，蓝色箭头起点。",
+      "rewardBox": [258, 685, 124, 29]
+    },
+    "platform": {
+      "id": "platform",
+      "name": "采集平台残骸",
+      "kind": "face",
+      "source": "manual",
+      "x": 236,
+      "y": 747,
+      "w": 205,
+      "h": 147,
+      "box": [236, 747, 205, 147],
+      "rotate": 0,
+      "page": 9,
+      "printPage": "P16",
+      "note": "下排左侧，蓝色箭头起点。",
+      "rewardBox": [258, 848, 162, 33]
+    },
+    "cave-e": {
+      "id": "cave-e",
+      "name": "洞穴和遗迹 · 企业版",
+      "kind": "enterprise",
+      "source": "manual",
+      "x": 480,
+      "y": 584,
+      "w": 205,
+      "h": 147,
+      "box": [480, 584, 205, 147],
+      "rotate": 0,
+      "page": 9,
+      "printPage": "P16",
+      "note": "右上牌。标题带 E，第三项支付 1 异铁。"
+    },
+    "platform-e": {
+      "id": "platform-e",
+      "name": "采集平台残骸 · 企业版",
+      "kind": "enterprise",
+      "source": "manual",
+      "x": 480,
+      "y": 747,
+      "w": 205,
+      "h": 147,
+      "box": [480, 747, 205, 147],
+      "rotate": 0,
+      "page": 9,
+      "printPage": "P16",
+      "note": "右下牌。标题带 E，第一项失去 1 分。"
+    },
+    "back-green": {
+      "id": "back-green",
+      "name": "绿色事件牌背",
+      "kind": "back",
+      "source": "manual",
+      "x": 1067,
+      "y": 277,
+      "w": 151,
+      "h": 108,
+      "box": [1067, 277, 151, 108],
+      "rotate": 0,
+      "page": 2,
+      "printPage": "P02",
+      "note": "下方教学标注和大号数字遮住部分图案及文字。",
+      "color": "green",
+      "centerBox": [1124, 300, 45, 28],
+      "obstructed": true
+    },
+    "back-yellow": {
+      "id": "back-yellow",
+      "name": "黄色事件牌背",
+      "kind": "back",
+      "source": "manual",
+      "x": 1227,
+      "y": 277,
+      "w": 151,
+      "h": 108,
+      "box": [1227, 277, 151, 108],
+      "rotate": 0,
+      "page": 2,
+      "printPage": "P02",
+      "note": "左下教学标注遮挡，中心罗盘与 EVENT 可见。",
+      "color": "yellow",
+      "centerBox": [1278, 299, 61, 45],
+      "obstructed": true
+    },
+    "back-red": {
+      "id": "back-red",
+      "name": "红色事件牌背",
+      "kind": "back",
+      "source": "manual",
+      "x": 1388,
+      "y": 277,
+      "w": 151,
+      "h": 108,
+      "box": [1388, 277, 151, 108],
+      "rotate": 0,
+      "page": 2,
+      "printPage": "P02",
+      "note": "牌背完整度最高，边角带规则书样品字样。",
+      "color": "red",
+      "centerBox": [1439, 299, 61, 45],
+      "obstructed": false
+    },
+    "distribution": {
+      "id": "distribution",
+      "name": "基础事件数量及三色分布",
+      "kind": "rule",
+      "source": "manual",
+      "x": 2953,
+      "y": 652,
+      "w": 285,
+      "h": 91,
+      "box": [2953, 652, 285, 91],
+      "rotate": 0,
+      "page": 1,
+      "printPage": "P01"
+    },
+    "shuffle-rule": {
+      "id": "shuffle-rule",
+      "name": "分堆及移除四人牌",
+      "kind": "rule",
+      "source": "manual",
+      "x": 131,
+      "y": 582,
+      "w": 670,
+      "h": 195,
+      "box": [131, 582, 670, 195],
+      "rotate": 0,
+      "page": 2,
+      "printPage": "P02"
+    },
+    "two-player-rule": {
+      "id": "two-player-rule",
+      "name": "双人局沿用三人局基础规则",
+      "kind": "rule",
+      "source": "manual",
+      "x": 2146,
+      "y": 427,
+      "w": 847,
+      "h": 78,
+      "box": [2146, 427, 847, 78],
+      "rotate": 0,
+      "page": 12,
+      "printPage": "P23"
+    },
+    "enterprise-symbols": {
+      "id": "enterprise-symbols",
+      "name": "企业合作等级及特效符号",
+      "kind": "rule",
+      "source": "manual",
+      "x": 126,
+      "y": 430,
+      "w": 700,
+      "h": 115,
+      "box": [126, 430, 700, 115],
+      "rotate": 0,
+      "page": 10,
+      "printPage": "P18"
+    }
+  }
+}

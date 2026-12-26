@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The original square has more paper on the right and above the bird.
+     The two pairs of insets each total 39%, preserving its aspect ratio
+     within the adaptive icon's central 66dp safe area. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="21.5%" android:insetRight="17.5%"
+    android:insetTop="18.5%" android:insetBottom="20.5%">
+    <bitmap android:src="@drawable/frontier_bird" android:gravity="fill"
+        android:filter="true"/>
+</inset>
