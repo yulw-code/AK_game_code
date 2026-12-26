@@ -1236,15 +1236,34 @@
     const selection=choose(s,seat,menu(s,seat).list);
     return selection ? {id:selection.id} : null;
   }
-  function advanceBots(state) {
+  // Public, transient steps for the local spectator. The receiver is never
+  // given an option object, a state reference, a hand or a face-down card.
+  function advanceBots(state,observe) {
     const s=clone(state);
     for (let count=0;count<2000;count++) {
       if (s.phase==="end") return s;
       const player=s.players.find(p=>p.bot && active(s,p.seat));
       if (!player) return s;
-      const choice=choose(s,player.seat,menu(s,player.seat).list);
+      const choices=menu(s,player.seat);
+      const choice=choose(s,player.seat,choices.list);
       assert(choice,"电脑未找到合法操作");
+      let step;
+      if(typeof observe==='function'){
+        step={seat:player.seat,kind:choice.kind,phase:s.phase,round:s.round,cycle:s.cycle};
+        if(choice.kind!=='cover'){
+          step.label=choice.label;
+          step.prompt=choices.prompt;
+          for(const key of ['target','from','route','via','cell','cells','style','card','order','cost','reward','payment'])
+            if(choice[key]!=null)step[key]=clone(choice[key]);
+          if(choice.kind==='confirm'&&s.phase==='collect'&&s.collection){
+            step.targets=s.collection.targets.slice();
+            step.via=s.collection.routes.slice();
+            step.cost=s.collection.cost;
+          }
+        }
+      }
       execute(s,choice);
+      if(step)observe(step,view(s,0));
     }
     throw new Error("电脑行动次数超出上限");
   }

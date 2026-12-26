@@ -47,7 +47,7 @@
     const moves=[];
     for(const line of now.slice(n)){
       const plain=line.replace(/^第\d+回合 · /,'');
-      const who=after.players.find(p=>plain.startsWith(p.name+' '));
+      const who=after.players.slice().sort((a,b)=>b.name.length-a.name.length).find(p=>plain.startsWith(p.name+' '));
       if(!who||who.seat===after.seat)continue;
       const title=plain.slice(who.name.length+1);
       if(title==='已盖放。'||title==='获得先手。')continue;
@@ -55,11 +55,11 @@
     }
     return moves;
   }
-  F.syncGame=v=>{
+  F.syncGame=(v,frames)=>{
     const was=S.v, fresh=S.screen!=='game'||!was||was.seat!==v.seat;
     const sameChoice=!fresh&&was.step==='cover'&&v.step==='cover'&&was.round===v.round&&v.options.length&&was.options.length;
     const bothWaiting=!fresh&&!was.options.length&&!v.options.length&&v.phase!=='end';
-    if(fresh){S.zoom=1;S.pan={x:0,y:0};S.modal=null;S.moves=[]}
+    if(fresh){S.zoom=1;S.pan={x:0,y:0};S.modal=null;S.moves=[];S.lastReplay=null;F.playback?.clear()}
     else if(!bothWaiting||was.log[was.log.length-1]!==v.log[v.log.length-1]){
       S.moves=otherMoves(was,v);
     }
@@ -68,9 +68,10 @@
       if(!fresh&&S.mode==='solo')S.modal=null;
     }
     if(!fresh&&S.mode==='lan'&&was.options.length===0&&v.options.length>0)F.sound?.('piece');
+    if(S.mode==='lan'&&!fresh&&!sameChoice)frames=F.playback?.remote(was,v);
     S.v=v;
     S.screen='game';
-    F.render();
+    if(!F.playback?.offer(frames))F.render();
   };
   const update=()=>{S.modal=null;F.render()};
   F.gameBack=()=>{
@@ -151,38 +152,37 @@
   const compass=(color,label=true)=>F.art('compass-'+color,'compass',label?legend[color]+'事件':'');
   const blip=x=>x.resource?token(x.resource,x.amount):compass(x.color);
   const scoreNow=(p)=>S.v.results?.find(x=>x.seat===p.seat)?.total??p.score;
-  function header(){
-    const v=S.v,p=me();
+  function header(v=S.v){
+    const p=v.players[v.seat];
     const elapsed=v.phase==='start'||v.phase==='bonus'?0:v.round;
     const phase=elapsed?`第 <b>${elapsed}</b><span> / ${v.rounds} 回合</span>`:'准备开局';
     const ledger=['cash','rock','ore','iron','pure','score'].map(k=>{
       const value=k==='score'?scoreNow(p):p[k],label=v.results&&k==='score'?'总分':names[k];
       return `<span class="stock-item" title="${label} ${value}">${mark(k)}<span><small>${label}</small><strong>${value}</strong></span></span>`;
     }).join('');
-    return `<header class="gamebar">
+    return `<header class="gamebar"${S.replay?' inert':''}>
       ${ib('menu','对局菜单','open','pause')}
       <div class="round-id"><strong>${phase}</strong><span>${esc(v.phaseLabel)}${v.cycle?` · 第 ${v.cycle} 轮`:''}</span></div>
       ${btn('player',v.seat,ledger,'stock',false,'查看我的资源与区块控制')}
       <div class="game-tools">${S.mode==='lan'?ib('lan','房间管理','manage'):btn('undo','',icon('load'),'square',!S.previous,'撤回上一步')}${ib('book','玩法指南','help')}${document.fullscreenEnabled?ib('expand','切换全屏','full'):''}</div>
     </header>`;
   }
-  function roster(){
-    const v=S.v;
+  function roster(v=S.v){
     return `<div class="map-meta"><div class="roster">${v.players.map(p=>{
-      const active=p.seat===v.actor||(v.phase==='cover'&&!p.covered);
+      const active=S.replay?F.playback.current().seats.includes(p.seat):p.seat===v.actor||(v.phase==='cover'&&!p.covered);
       const mine=p.seat===v.seat;
       const offline=S.mode==='lan'&&!p.bot&&S.room?.seats?.[p.seat]?.online===false;
       return btn('player',p.seat,`<span class="r-id" style="--pc:${colors[p.color]}">${face(p.avatar)}${dot(p)}</span><span class="r-info"><b>${esc(p.name)}${mine?'<em>我</em>':''}</b><small>${offline?'离线':p.bot?levels[p.difficulty]+'电脑':p.seat===v.first?'先手':'玩家'}</small></span>${p.seat===v.first?mark('first'):''}<strong>${scoreNow(p)}<small> 分</small></strong>${p.covered?'<span class="tiny-back"></span>':''}`,'player-pill '+(active?'current ':'')+(mine?'mine':''),false,`${p.name} · ${scoreNow(p)} 分${p.seat===v.first?' · 先手':''}`);
     }).join('')}</div>${btn('sheet','status',icon('people')+'<span>区块控制</span>','meta-action',false,'区块控制与玩家')}</div>`;
   }
-  function map(){
-    const v=S.v;
-    const legal=new Set(isMain()&&!S.group?[]:options().filter(selectable).map(o=>o.target));
-    const chosen=selected();
-    const path=new Set(chosen?.via||v.collection?.routes||[]);
+  function map(v=S.v,frame=null){
+    const legal=new Set(frame||isMain()&&!S.group?[]:options().filter(selectable).map(o=>o.target));
+    const chosen=frame?null:selected();
+    const path=new Set(frame?.path||chosen?.via||v.collection?.routes||[]);
     if(chosen?.route)path.add(chosen.route);
     const checked=new Set(v.collection?.targets||[]);
-    const highlighted=new Set([S.focus,...path,...checked].filter(Boolean));
+    const focus=frame?null:S.focus,targets=new Set(frame?F.playback.targetsFor(frame):[]);
+    const highlighted=new Set([focus,...path,...checked,...targets].filter(Boolean));
     const roads=v.routes.map(r=>{
       const [x,y]=r.xy;
       const d=r.points.map(k=>{
@@ -190,22 +190,22 @@
         const curve=v.players.length===4&&r.id==='R2'&&k==='G-01'?'Q96 4 ': 'L';
         return `M${x} ${y}${curve}${a} ${b}`;
       }).join(' ');
-      return `<path class="${path.has(r.id)?'hot-path':S.focus===r.id||r.points.includes(S.focus)?'edge-path':''}" d="${d}"/>`;
+      return `<path class="${path.has(r.id)?'hot-path':focus===r.id||r.points.includes(focus)?'edge-path':''}" d="${d}"/>`;
     }).join('');
     const node=x=>{
       const pt=!x.points,hot=legal.has(x.id);
       const p=Number.isInteger(x.city)?v.players[x.city]:null;
-      const cls=['pin',pt?'location':'lane',hot?'legal':'',highlighted.has(x.id)?'highlight':'',checked.has(x.id)?'checked':'',pt&&!x.open?'shut':'',p?'docked':'',x.marks.length?'claimed':''].join(' ');
+      const cls=['pin',pt?'location':'lane',hot?'legal':'',highlighted.has(x.id)?'highlight':'',checked.has(x.id)?'checked':'',pt&&!x.open?'shut':'',p?'docked':'',x.marks.length?'claimed':'',targets.has(x.id)?'rp-target':''].join(' ');
       const title=[x.id,pt?x.resource?`${x.amount} ${names[x.resource]}`:legend[x.color]+'事件':'航道 '+x.points.join('、'),p?'城市 · '+p.name:'',x.marks.length?'影响力 · '+x.marks.map(i=>v.players[i].name).join('、'):'',!pt||x.open?'':`第 ${v.redFrom} 回合开放`].filter(Boolean).join('　');
       const city=p?`<span class="town ink-${p.color}" style="--pc:${colors[p.color]}">${F.art('city-'+pieceColor(p),'printed-city')}${dot(p)}</span>`:'';
       const body=pt?`<span class="pt-body">${blip(x)}<span class="pt-side"><b>${x.id}</b>${paintSlots(x)}</span></span>${city}`:`<b>${x.id}</b>${paintSlots(x)}`;
       return `<button type="button" aria-label="${esc(title)}" title="${esc(title)}" data-do="pin" data-v="${x.id}" class="${cls}" style="left:${x.xy[0]}%;top:${x.xy[1]}%;--ac:${areaInk[x.area]}">${body}${checked.has(x.id)?`<i class="check-badge">${icon('tick')}</i>`:''}</button>`;
     };
-    return `<div class="map-window" id="map-window"><div id="atlas" class="atlas" style="--zoom:${S.zoom}">
+    return `<div class="map-window" id="map-window"><div id="atlas" class="atlas" style="--zoom:${frame?1:S.zoom}">
        <div class="terrain"></div><div class="wild-zone ${v.round>=v.redFrom?'open':''}"></div>
        <div class="field">
        <svg class="roads" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g class="shadow-lines">${roads}</g><g class="lanes">${roads}</g></svg>
-       ${v.routes.map(node).join('')}${v.points.map(node).join('')}
+       ${v.routes.map(node).join('')}${v.points.map(node).join('')}${frame?F.playback.mapLayer(frame):''}
        </div>
     </div></div><div class="zoomer">${ib('minus','缩小地图','zoom',-0.35)}${ib('plus','放大地图','zoom',.35)}</div><span class="zone-caption">${v.round<v.redFrom?'红区 · 第 '+v.redFrom+' 回合开放':'红区已开放'}</span>`;
   }
@@ -242,16 +242,28 @@
     return `${roleArt(r.id)}<span class="ability"><strong>策略</strong><b>${r.strategyName}</b><span>${r.strategy}</span></span><span class="ability"><strong>计谋</strong><b>${r.tacticName}</b><span>${r.tactic}</span></span>${extra}`;
   }
   function hand(){
-    const v=S.v,arming=v.step==='cover'&&v.options.length;
-    const ids=[...new Set([v.cover,...v.hand,...me().discard].filter(Boolean))];
-    const list=ids.map(id=>{
-      const r=role(id),o=match('cover').find(it=>it.card===id),show=v.cover===id&&match('reveal').length>0;
-      const inactive=me().discard.includes(id);
-      const cls=(selected()?.card===id||S.inspected===id?' chosen':'')+(inactive?' discarded':'');
-      const foot=v.cover===id?'已盖放':inactive?'弃牌区':arming?'选择 '+r.name:r.name;
-      return btn(o?'pick':show?'group':'inspectCard',o?o.id:show?'reveal':id,roleCard(r,`<span class="role-foot">${foot}</span>`),'role-card'+cls,false,foot);
+    const v=S.v,arming=match('cover').length>0,used=me().discard;
+    const list=v.hand.map(id=>{
+      const r=role(id),o=match('cover').find(it=>it.card===id);
+      const picked=!!o&&selected()?.card===id,cls=picked||S.inspected===id?' chosen':'';
+      const foot=picked?icon('tick')+' 已选 · '+r.name:arming?'选择 '+r.name:r.name;
+      return btn(o?'pick':'inspectCard',o?o.id:id,roleCard(r,`<span class="role-foot">${foot}</span>`),
+        'role-card'+cls,false,(arming?'选择 ':'查看 ')+r.name,arming?picked:undefined);
     }).join('');
-    return titleBar(arming?'秘密盖放':'我的角色牌',arming?'选一张本回合要用的角色牌':`手牌 ${v.hand.length} · 弃牌 ${me().discard.length}`)+`<div class="sheet-scroll role-scroll"><div class="role-list">${list}</div></div>`;
+    const pile=(id,covered=false)=>{
+      const canUse=covered&&match('reveal').length>0;
+      const label=(canUse?'翻开 ':covered?'已盖放 ':'弃牌 ')+role(id).name;
+      return btn(canUse?'group':'inspectCard',canUse?'reveal':id,roleArt(id)+`<span>${canUse?'翻开 ':''}${role(id).name}</span>`,
+        'hand-chip'+(covered?' held':''),false,label);
+    };
+    const title=arming?`第 ${v.round} 回合 · 选牌`:'我的角色牌';
+    const note=arming?`手牌 ${v.hand.length} 张 · 暗选 1 张`:`手牌 ${v.hand.length} 张`;
+    return titleBar(title,note)+`<div class="sheet-scroll role-scroll">
+      <div class="role-list" style="--count:${v.hand.length||1}">${list||no('手牌已用完。下次选牌前将收回所有弃牌。')}</div></div>
+      <div class="hand-piles">
+        <div><b>已盖放</b>${v.cover?pile(v.cover,true):'<small>无</small>'}</div>
+        <div><b>弃牌区 ${used.length}</b>${used.map(id=>pile(id)).join('')||'<small>暂无弃牌</small>'}</div>
+      </div>`;
   }
   function reveal(){
     const r=role(S.v.cover);
@@ -337,7 +349,8 @@
       <h3 class="mini-head">区块控制　<small>唯一领先者获得区块分</small></h3>
       <div class="area-table"><table><thead><tr><th>玩家</th>${v.areas.map(a=>`<th style="--ac:${areaInk[a.id]}">${a.id} <small>${a.points}分</small></th>`).join('')}</tr></thead><tbody>
       ${v.players.map(q=>`<tr><td>${dot(q)} ${esc(q.name)}</td>${v.areas.map(a=>`<td class="${a.winner===q.seat?'lead':''}">${a.totals[q.seat]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-      <div class="discard-info">${dot(p)} <b>${esc(p.name)}</b>　手牌 ${p.handCount} 张 ${p.covered?' · 已盖放':''}　弃牌 ${p.discard.map(k=>role(k).name).join('、')||'无'}</div>
+      <h3 class="mini-head">角色牌　<small>未翻开的牌只对本人可见</small></h3>
+      <div class="pile-stats">${v.players.map(x=>`<div class="discard-info ${x===p?'focused':''}">${dot(x)} <b>${esc(x.name)}</b>　手牌 ${x.handCount} 张 ${x.covered?'<span class="tiny-back"></span> 已盖放':''}　弃牌 ${x.discard.map(k=>role(k).name).join('、')||'无'}</div>`).join('')}</div>
       </div>`;
   }
   function tieBreak(v){
@@ -362,8 +375,9 @@
       <div class="after-game">${btn('sheet','status','查看区块','plain')}${S.mode==='solo'?btn('solo','','再来一局','gold'):btn('manage','','房间管理','gold')}</div>
     </div></div>`;
   }
+  const replayButton=()=>S.lastReplay?.length?btn('replayLast','',icon('play')+'回看','text-btn replay-again',false,'回看对手行动'):'';
   function logs(){
-    return titleBar('行动记录','由新到旧')+`<div class="sheet-scroll"><ol class="timeline">${S.v.log.slice().reverse().map(x=>`<li>${esc(x)}</li>`).join('')||no('本局刚刚开始。')}</ol></div>`;
+    return titleBar('行动记录','由新到旧',replayButton())+`<div class="sheet-scroll"><ol class="timeline">${S.v.log.slice().reverse().map(x=>`<li>${esc(x)}</li>`).join('')||no('本局刚刚开始。')}</ol></div>`;
   }
   function sheet(){
     const render={hand,supply:library,styles,city,event:eventPanel,status,reveal,log:logs,results}[S.sheet];
@@ -421,7 +435,7 @@
       ${o.kind==='place'&&v.building?`<p>${esc(v.building.detail)}</p>`:''}
       ${o.cells?`<div class="shape-preview" title="高亮格子将用于此样式">${me().grid.map((f,i)=>`<span class="${o.cells.includes(i)?'include':''} ${f?.color||'vacant'}">${i+1}</span>`).join('')}</div>`:''}
       <p>${esc(o.detail)}</p>
-      ${o.kind==='cover'?'<small>盖放后，在主要行动前后都可以选择翻开。</small>':''}
+      ${o.kind==='cover'?'<small>确认后只有你能看见。两轮行动中都可以翻开，也可以保留到收尾。</small>':''}
       </div>
       <div class="commit-row">${btn('cancelPick','','重选','plain')}${btn('commit',o.id,(committed[o.kind]||'确认选择')+icon('tick'),'gold')}</div>`;
   }
@@ -478,28 +492,59 @@
     if(automatic&&S.sheet!==automatic)return `<div class="end-turn">${btn('showDecision','',v.prompt+icon('next'),'gold')}</div>${list(others,true)}`;
     if(v.step==='event')return `<div class="event-tip">${blip(v.event)}<span>选择事件卡上的奖励后立即生效。</span></div>`;
     if(v.step==='place')return `<div class="move-help">${mark('build')}选一个空格放置新设施。</div>${btn('sheet','styles','查看样式布局','plain')}`;
-    if(v.step==='cover')return `<div class="cover-notice"><img src="assets/back.png" alt="原版角色牌背"><span>暗选 1 张角色牌<br><small>盖放后只有你能看见这张牌。</small></span></div>`;
+    if(v.step==='cover')return `<div class="cover-notice"><img src="assets/back.png" alt="角色牌背"><span>从 ${v.hand.length} 张手牌中选 1 张<br><small>${v.round===1?'基础版每人起手都是这 5 张，可选同一角色。':'每人从自己的手牌中选择，弃牌暂时不能选。'}</small></span></div>
+      <p class="hand-help">点选角色，再点「确认盖放」。翻开并用完的牌进入弃牌区。手牌用空，下次选牌前自动收回。</p>`;
     if(automatic==='supply')return `<div class="move-help">${mark('build')}${match('build').length?'在供应区选择可建设的设施。':'点击选择一张供应牌。'}</div>${list(others,true)}`;
     if(options().some(x=>x.target))return mapControls(options());
     return list(options());
+  }
+  function teachingTip(v,hint){
+    if(!S.teaching||S.mode!=='solo'||!v.options.length)return '';
+    const intro=v.round===1;
+    let stage='结算效果',tip=hint;
+    if(v.step==='start'){
+      stage='入场';tip='选一个绿色罗盘停靠。城市所在的资源点可以采集，附近的航道会影响探索路费。';
+    }else if(v.step==='event'){
+      stage='事件';tip='上方是这个资源点以后的产出。下方奖励只发一次，点击后立即领取。';
+    }else if(v.step==='prune'){
+      stage='双人规则';tip='双方依次移除一张设施并翻新牌。可以移走暂时用不上或不想留给对手的设施。';
+    }else if(v.step==='cover'){
+      stage='暗选角色';
+      tip=(v.seat===v.first?'你是先手，翻牌时可任选一项或按顺序发动两项。':'你是后手，翻牌时选策略或计谋中的一项。')+
+        (intro?'想多占地，可试试雷蛇的策略。':me().discard.length?'本回合不翻牌，收尾时可以拿回所有弃牌。':'只盖不翻，收尾时牌会回到手里。');
+    }else if(v.step==='collect'){
+      stage='采集';tip='已勾选的地点才会采集。看一眼路费和产出，按需取消地点后再确认。';
+    }else if(v.step==='place'){
+      stage='建设';tip='设施可以按颜色组合成样式。可先打开「城市样式」看图案，再回来选空格。';
+    }else if(v.step==='shift'){
+      stage='调度';tip=v.options.some(o=>o.from)?'点亮的空位是目的地。确认后原来的标记会移走。':'先选自己的一枚影响力，再选目的地。调度最多移动两次。';
+    }else if(v.phase==='cleanup'){
+      stage='收尾';
+    }else if(v.step==='action'){
+      stage='第 '+v.cycle+' 轮';
+      if(S.group==='reveal')tip=v.first===v.seat?'先手可以选一项或两项。连用两项时按箭头顺序结算。':'策略和计谋只能选一项，翻开后对手也会看到。';
+      else if(match('end').length)tip=v.cover&&v.cycle===2?'这是最后一次翻牌机会。直接结束本轮，收尾时就能收回盖牌和弃牌。':'主要行动已完成。可以再做快速行动，或结束本轮交给下一位。';
+      else if(!S.group)tip=intro?'先试试部署到航道或高亮地点。使用角色是快速行动，不占主要行动次数。':'本轮要做一次主要行动。可先翻牌，也可以等主要行动之后再用。';
+    }
+    return `<div class="teach-tip"><b>${icon('book')}教学 · ${esc(stage)}</b><p>${esc(tip||v.prompt)}</p></div>`;
   }
   function consolePanel(){
     const v=S.v;
     const showHint=S.mode==='solo'&&v.options.length;
     const active=S.group&&mapActions.includes(S.group);
-    const title=active?'选择'+short[S.group]+'目标':v.prompt;
+    const title=active?'选择'+short[S.group]+'目标':v.step==='cover'&&v.options.length?'选择本回合的角色牌':v.prompt;
     const hint=active?({deploy:'选择空余航道，或没有对手城市的已探索资源点。',shift:'先选择要移走的标记。调度可移动最多两次。',explore:'选择高亮处，预览会经过的航道、路费和事件颜色。',move:'选择新的停靠点，移动城市需消耗 3 源石。'})[S.group]:v.hint;
     const last=v.log[v.log.length-1];
     return `<aside class="console">
       <div class="console-head"><div class="prompt"><small>${v.phase==='end'?'对局结束':v.options.length?'你的行动':'等待操作'}</small><h2>${esc(title)}</h2></div>
       ${showHint?btn('hint','',icon('hint')+'提示','hint',false,'查看电脑建议'):''}</div>
       <div class="console-scroll">
-        ${S.pick||S.mapId||S.inspected||S.more?'':`<p class="brief">${esc(hint)}</p>`}
+        ${S.pick||S.mapId||S.inspected||S.more?'':teachingTip(v,hint)||`<p class="brief">${esc(hint)}</p>`}
         ${choices()}
       </div>
       <div class="console-tail">
         ${S.moves?.length&&!v.results?btn('sheet','log',`<b>对手行动 <small>共 ${S.moves.length} 条 ${icon('next')}</small></b>${S.moves.slice(-2).map(m=>`<span>${dot(v.players[m.seat])}<span>${esc(m.title)}</span></span>`).join('')}`,'latest',false,'查看行动记录'):last?btn('sheet','log',icon('log')+`<span>${esc(last)}</span>`,'mini-log',false,'查看行动记录'):''}
-        <div class="tail-row">${btn('sheet','log',icon('log')+'记录'+(S.moves?.length?`<i class="move-count">${S.moves.length}</i>`:''),'text-btn',false,'记录')}${S.mode==='lan'?btn('manage','',icon('lan')+'房间','text-btn'):''}${v.options.length?btn('moreActions','',icon('menu')+'全部操作','text-btn'):''}</div>
+        <div class="tail-row">${btn('sheet','log',icon('log')+'记录'+(S.moves?.length?`<i class="move-count">${S.moves.length}</i>`:''),'text-btn',false,'记录')}${replayButton()}${S.mode==='lan'?btn('manage','',icon('lan')+'房间','text-btn'):''}${v.options.length?btn('moreActions','',icon('menu')+'全部操作','text-btn'):''}</div>
       </div>
     </aside>`;
   }
@@ -513,6 +558,13 @@
     }).join('')}</nav>`;
   }
   F.pages.game=()=>{
+    if(S.replay){
+      const f=F.playback.current(),view=F.playback.view();
+      return `<section class="play replaying ${view.players.length===4?'four':'three'} rp-${f.kind} ${S.replay.fast?'rp-fast':''}" style="--rp:${colors[f.p.color]}">
+        ${header(view)}
+        <div class="tablezone" inert>${roster(view)}<div class="mapframe">${map(view,f)}</div>${F.playback.caption()}</div>
+        ${F.playback.panel(facilityArt)}</section>`;
+    }
     const v=S.v;
     return `<section class="play ${v.players.length===4?'four':'three'} ${S.pick?'choosing':''}">
       ${header()}
@@ -539,6 +591,7 @@
     if(S.screen!=='game')return;
     const w=$('map-window'),a=$('atlas'),pan=S.pan||{x:0,y:0};
     if(!w||!a)return;
+    if(S.replay){F.playback.animate(w,a);return}
     w.scrollTo(pan.x,pan.y);
     if(S.centerPin){
       const pin=Array.from(w.querySelectorAll('.pin')).find(x=>x.dataset.v===S.centerPin);

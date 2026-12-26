@@ -17,14 +17,16 @@
     } catch {return false}
   };
   const clean = value => Array.from(String(value||'').replace(/[\x00-\x1f<>]/g,'').trim()).slice(0,12).join('');
-  const prof = get('profile',{});
+  const prof = get('profile')||{};
   const slot = n => Number.isInteger(n)&&n>=0&&n<6?n:0;
   const S = {
     screen:'home', profile:{name:clean(prof.name)||'拓荒者',avatar:slot(prof.avatar),color:slot(prof.color)},
-    prefs:{sfx:true,motion:true,confirm:true,...get('prefs',{})}, modal:null,
+    prefs:{sfx:true,motion:true,confirm:true,playback:'normal',...get('prefs',{})}, modal:null,
     size:get('size',2), levels:['normal','normal','normal'], local:null, v:null, mode:'solo', busy:false,
-    pick:null, focus:null, group:'', sheet:'', zoom:1, inspect:0, firstVisit:!get('profile'), remote:false
+    pick:null, focus:null, group:'', sheet:'', zoom:1, inspect:0, firstVisit:typeof prof.name!=='string'||!clean(prof.name), remote:false,
+    teaching:false, replay:null, lastReplay:null
   };
+  if(!['normal','fast','manual','off'].includes(S.prefs.playback))S.prefs.playback='normal';
   const paths={
     play:'M6 3v18l15-9z', next:'M3 12h17m-6-6 6 6-6 6',back:'M21 12H4l6-6m-6 6 6 6',
     close:'M5 5l14 14M19 5 5 19', menu:'M3 5h18M3 12h18M3 19h18',
@@ -149,13 +151,18 @@
     const q=S.question;
     return F.dialog(q.title,`<p>${esc(q.body)}</p>`,btn('dismiss','','取消','plain')+btn('yes','',esc(q.yes),q.critical?'danger':'gold'),'compact');
   };
-  F.open = id=>{S.modal=id;F.overlay()};
+  F.open = id=>{
+    S.modal=id;
+    if(id&&S.replay){F.playback.clear();F.render();return}
+    F.overlay();
+  };
   F.overlay = ()=>{
     $('overlay').innerHTML=S.modal?F.dialogs[S.modal]():'';
     if(S.modal)$('overlay').querySelector('section')?.scrollTo(0,0);
     $('root').inert=!!S.modal;
   };
   F.render = ()=>{
+    if(S.screen!=='game'&&S.replay)F.playback.clear();
     document.body.dataset.screen=S.screen;
     document.body.classList.toggle('still',!S.prefs.motion);
     $('root').innerHTML=F.pages[S.screen]();

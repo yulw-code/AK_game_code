@@ -106,7 +106,8 @@
 .ln-last small,.ln-last span{color:var(--ln-brass);font-size:13px}
 .ln-last span{color:#e4d3ba}
 .ln-last b{font-size:18px;overflow-wrap:anywhere}
-.ln-last .ln-btn{margin-top:8px}
+.ln-restore{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.ln-restore .ln-btn{flex:1 1 116px;padding-inline:8px;font-size:15px}
 .ln-page .ln-note,.ln-modal .ln-note{
   font-size:13px;line-height:1.6;margin:6px 0 0;color:var(--ln-muted);overflow-wrap:anywhere;
 }
@@ -210,28 +211,6 @@
 .ln-modal .ln-seats{gap:6px}
 .ln-modal .ln-seat{padding:8px 10px}
 .ln-modal .ln-seat .face,.ln-modal .ln-blank{width:42px;height:42px}
-.ln-modal .ln-invite{margin:14px 0 10px;padding-top:8px}
-.ln-modal .ln-invite:first-child{margin-top:0;padding-top:0;border-top:0}
-.ln-modal .ln-invite .ln-address{margin:3px 0}
-.ln-share.dialog{width:min(575px,100%)}
-.ln-offer-title{margin:16px 0 9px;gap:6px}
-.ln-offer-title b{font-size:13px;color:var(--ln-oxide);white-space:nowrap}
-.ln-offers{display:grid;gap:6px;margin-bottom:11px}
-.ln-offer{
-  justify-content:flex-start;min-width:0;width:100%;padding:8px 12px;gap:12px;
-  border-radius:3px;border:var(--ln-rule);background:#fffaf183;text-align:left;
-}
-.ln-offer .face{width:42px;height:42px}
-.ln-offer .ln-who>span{display:flex;align-items:center;gap:8px;min-width:0}
-.ln-offer .ln-who small{font-size:13px;font-weight:500;color:var(--ln-muted)}
-.ln-check{
-  display:grid;place-items:center;flex:none;width:22px;height:22px;border:1px solid #846e54;
-  border-radius:3px;color:transparent;background:#fffbf1;
-}
-.ln-check .icon{width:16px;height:16px;stroke-width:3}
-.ln-offer[aria-checked=true]{border-color:#a47039;background:#fff1ce;box-shadow:inset 3px 0 #b67e3b}
-.ln-offer[aria-checked=true] .ln-check{background:var(--ln-oxide);border-color:var(--ln-oxide);color:#fff}
-.ln-share>footer .ln-btn{min-width:auto}
 .ln-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:15px 0}
 .ln-options .ln-btn{padding:9px 4px;font-size:15px}
 .ln-options .ln-assigned{background:#694633;color:#fff4d6;filter:none;opacity:1;min-height:43px;border-radius:3px}
@@ -256,7 +235,6 @@
 @media(hover:hover){
   .ln-person:hover,.ln-glass:hover{border-color:#f5c37e;background:#382d23}
   .ln-badge:hover{border-color:var(--ln-oxide);background:var(--ln-white)}
-  .ln-offer:hover{border-color:var(--ln-oxide)}
   .ln-link:hover{color:#b44d22;text-decoration:underline;text-underline-offset:4px}
   .ln-side .ln-link:hover,.ln-offline .ln-link:hover{color:#ffdc92}
   .ln-nearby:hover,.ln-seat-button:not(:disabled):hover,.ln-tabs button:not(.ln-on):hover{background:#ffe4ae}
@@ -309,9 +287,9 @@
   .ln-host-intro p{font-size:13px}
   .ln-host-intro br{display:none}
   .ln-host>.ln-btn{min-height:43px}
-  .ln-last{grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:1px;padding-top:11px}
+  .ln-last{gap:2px;padding-top:11px}
   .ln-last b{font-size:16px}
-  .ln-last .ln-btn{grid-column:2;grid-row:1/4;align-self:center;margin:0;padding-inline:10px}
+  .ln-restore{margin-top:7px}
   .ln-discover-title{margin-bottom:4px}
   .ln-empty{min-height:88px;padding:14px;flex-direction:row;gap:12px;text-align:left;font-size:13px}
   .ln-empty .icon{font-size:24px}
@@ -348,11 +326,6 @@
   .ln-offline{font-size:13px;gap:7px}
 }
 @media(max-width:375px){
-  .ln-share>footer{padding-inline:10px;gap:5px}
-  .ln-share>footer .ln-btn{font-size:13px;padding-inline:8px}
-  .ln-share>footer .ln-btn .icon{display:none}
-  .ln-offer-title h3{font-size:14px}
-  .ln-offer{gap:7px;padding-inline:8px}
   .ln-page{--ln-space:12px}
   .ln-head{padding-inline:10px}
   .ln-head h1{font-size:17px;max-width:37vw}
@@ -375,11 +348,6 @@
   .ln-address>span{font-size:13px}
 }
 @media(max-height:555px) and (orientation:landscape){
-  .ln-share .dialog-body p{font-size:13px;line-height:1.45}
-  .ln-offer-title{margin:9px 0 5px}
-  .ln-offer{padding-block:5px}
-  .ln-offer .face{width:35px;height:35px}
-  .ln-offer .ln-who{display:flex;align-items:center;justify-content:space-between;gap:9px}
   .ln-page,.ln-modal{--ln-space:13px}
   .ln-head{padding:7px 14px 0}
   .ln-head h1{font-size:18px}
@@ -402,7 +370,7 @@
   .ln-host-intro h2{margin:0}
   .ln-host-intro br{display:none}
   .ln-last{gap:2px;padding-top:8px}
-  .ln-last .ln-btn{margin-top:4px}
+  .ln-restore{margin-top:4px}
   .ln-empty{font-size:13px;flex-direction:row;min-height:68px;padding:9px;gap:9px}
   .ln-empty .icon{font-size:20px}
   .ln-discover-title{margin-bottom:2px}

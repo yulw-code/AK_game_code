@@ -9,7 +9,7 @@
   const RETRIES = 96;
   const difficulties = ["easy", "normal", "hard"];
   const writable = ["create", "join", "resume", "ready", "seat", "start", "act",
-    "leave", "close", "reclaim", "lan", "invite"];
+    "leave", "close", "reclaim", "lan"];
   const copy = value => JSON.parse(JSON.stringify(value));
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
   const inRange = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
@@ -65,14 +65,13 @@
   function publicPlayer(s) {
     return {name: s.name, avatar: s.avatar, color: s.color, difficulty: s.difficulty, bot: s.bot};
   }
-  const nativeBot = s => s.kind === "bot" && s.token === null;
-  const invited = (game, seat) => !!(game && game.phase !== "end" && nativeBot(seat) && seat.invitable);
+  const canReconnect = room => !!(room?.game && room.seats.some((s, i) => i > 0 && isToken(s.token)));
   function summary(room, live) {
     if (!room) return null;
     const {id, name, seats, game, rev} = room;
     return {
       id, name, rev, version: VERSION, size: seats.length,
-      free: seats.filter(s => game ? invited(game, s) : s.kind === "open").length,
+      free: game ? 0 : seats.filter(s => s.kind === "open").length,
       phase: !game ? "lobby" : game.phase === "end" ? "end" : "playing",
       round: game ? game.round : 0, open: live && room.open
     };
@@ -97,13 +96,16 @@
       checkSave(object(s) && (i === 0 ? s.kind === "host" : ["open", "guest", "bot"].includes(s.kind))
         && validName(s.name, 20) && inRange(s.avatar, 5) && inRange(s.color, 5)
         && typeof s.ready === "boolean"
-        && (s.invitable === undefined || s.invitable === false || s.invitable === true && nativeBot(s) && !!r.game)
         && difficulties.includes(s.difficulty) && s.bot === (s.kind === "bot")
         && Array.isArray(s.history) && s.history.length <= RETRIES
         && s.history.every(h => Array.isArray(h) && h.length === 2 && typeof h[0] === "string"
           && typeof h[1] === "string")
         && (s.kind === "open" ? s.token === null :
           s.kind === "bot" && s.token === null || isToken(s.token)));
+      // v0.1.0 allowed late invitations. Preserve the original credentials and
+      // board but discard pending invitations and obsolete lobby tickets.
+      delete s.invitable;
+      if (r.game) s.ticket = null;
       if (s.kind !== "open") {
         checkSave(!colors.has(s.color));
         colors.add(s.color);
@@ -128,95 +130,6 @@
     }
     r.open = false;
     return r;
-  }
-
-  // Only the local launcher may import. A solo save contains the entire board,
-  // including hidden cards. Work on a deep copy and check all player views
-  // before issuing credentials or exposing a network listener. The public view
-  // or a multiplayer room export is never sufficient to recreate a game.
-  function soloSnapshot(snapshot, core) {
-    const malformed = "单机存档不完整或版本不兼容";
-    const expect = ok => valid(ok, malformed);
-    const list = (xs, n) => Array.isArray(xs) && xs.length <= n;
-    const integer = (x, min, max) => Number.isSafeInteger(x) && x >= min && x <= max;
-    const safeTree = (v, depth) => {
-      expect(depth < 20);
-      if (typeof v === "string") {
-        expect(v.length < 4096 && !/[<>\u0000-\u001f\u007f-\u009f]/.test(v));
-      } else if (typeof v === "number") expect(Number.isSafeInteger(v));
-      else if (v && typeof v === "object") {
-        for (const key of Object.keys(v)) {
-          expect(!["__proto__", "prototype", "constructor"].includes(key));
-          safeTree(v[key], depth + 1);
-        }
-      }
-    };
-    try {
-      expect(object(snapshot) && snapshot.version === 1 && list(snapshot.players, 4) && snapshot.players.length >= 2);
-      check(snapshot.phase !== "end", "PHASE", "已结算的单机对局无法开放");
-      const g = copy(snapshot);
-      safeTree(g, 0);
-      const n = g.players.length;
-      const index = i => inRange(i, n - 1);
-      expect(["start", "bonus", "prune", "cover", "action", "collect", "cleanup"].includes(g.phase) &&
-        g.results === null && integer(g.serial, 0, Number.MAX_SAFE_INTEGER) && inRange(g.rng, 4294967295) &&
-        g.rounds === 8 && integer(g.round, 1, g.rounds) && index(g.first) && inRange(g.cycle, 2) &&
-        (g.phase === "cover" ? g.actor === -1 : index(g.actor)) && (g.nextFirst === null || index(g.nextFirst)) &&
-        list(g.log, 120) && g.log.every(line => typeof line === "string") &&
-        list(g.queue, 100) && g.queue.every(e => object(e) && typeof e.type === "string") &&
-        typeof g.cardPlayed === "boolean" && typeof g.forbidCard === "boolean" &&
-        (g.collection === null || object(g.collection)) && Array.isArray(g.points) && Array.isArray(g.routes));
-      const colors = new Set();
-      const card = c => object(c) && typeof c.id === "string" && /^[a-zA-Z0-9_-]+$/.test(c.id) &&
-        typeof c.name === "string" && ["blue","red","yellow","wild"].includes(c.color) &&
-        object(c.cost) && typeof c.used === "boolean" && Number.isInteger(c.points);
-      for (const cards of [g.supply, g.deck, g.extensions]) expect(list(cards, 100) && cards.every(card));
-      expect(object(g.events) && ["green","yellow","red"].every(color =>
-        list(g.events[color], 100) && g.events[color].every(e =>
-          object(e) && e.color === color && typeof e.name === "string" && Array.isArray(e.rewards))));
-      g.players.forEach((p, i) => {
-        expect(object(p) && p.seat === i && nameOf(p.name, 20) === p.name && inRange(p.avatar, 5) &&
-          inRange(p.color, 5) && !colors.has(p.color) && difficulties.includes(p.difficulty));
-        valid(p.bot === (i !== 0), "请选择只有你和电脑参加的单机存档");
-        colors.add(p.color);
-        expect(["cash","rock","ore","iron","pure","withdraw"].every(k => inRange(p[k], 1000000)) &&
-          integer(p.score, -1000000, 1000000) && list(p.grid, 12) && p.grid.length === 12 &&
-          p.grid.every(x => x === null || card(x)) && p.grid[7]?.id === "core" &&
-          list(p.styles, 20) && list(p.usedStyles, 20) && object(p.charges) &&
-          Array.isArray(p.hand) && Array.isArray(p.discard) && (p.cover === null || typeof p.cover === "string"));
-      });
-      const template = core.create({players: g.players.map(publicPlayer), seed: 0});
-      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-      expect(template.version === g.version && template.redFrom === g.redFrom &&
-        same(Object.keys(template).sort(), Object.keys(g).sort()) &&
-        Object.keys(template.awards).length === Object.keys(g.awards).length &&
-        Object.keys(template.awards).every(id => g.awards[id] === template.awards[id]));
-      for (const key of ["points","routes"]) {
-        expect(g[key].length === template[key].length);
-        g[key].forEach((site, i) => {
-          const source = template[key][i];
-          expect(object(site) && ["id","xy","area","slots","color","points"].every(k => same(site[k], source[k])) &&
-            list(site.marks, site.slots) && site.marks.every(index));
-          if (key === "points") expect((site.city === null || index(site.city) && g.players[site.city].city === site.id) &&
-            [null,"rock","ore","iron","pure"].includes(site.resource) && inRange(site.amount, 100));
-        });
-      }
-      const roles = template.players[0].hand;
-      let active = false;
-      g.players.forEach((p, i) => {
-        const hand = p.hand.concat(p.discard, p.cover === null ? [] : [p.cover]);
-        expect(hand.length >= roles.length - 1 && hand.every(id => roles.includes(id)) &&
-          new Set(hand).size === hand.length && (p.city === null || g.points.some(x => x.id === p.city && x.city === i)));
-        const view = core.view(g, i);
-        expect(view.seat === i && Array.isArray(view.options));
-        if (i === 0 && view.options.length) active = true;
-      });
-      valid(active, "请等待电脑行动完成后再开放对局");
-      return g;
-    } catch (err) {
-      if (err instanceof RoomError) throw err;
-      throw new RoomError("BAD_REQUEST", malformed);
-    }
   }
 
   function create(config) {
@@ -249,16 +162,16 @@
       const room = summary(current, true);
       const result = {
         ok: true, local, room,
-        links: local && room && room.open && Array.isArray(links) ? links.slice() : [],
+        links: local && room?.phase === "lobby" && room.open && Array.isArray(links) ? links.slice() : [],
         save: local ? summary(current || suspended, false) : null
       };
+      if (result.save) result.save.canReconnect = !current && canReconnect(suspended);
       if (index === undefined) return result;
       const me = current.seats[index];
       lastSeen[index] = now();
       room.seats = current.seats.map((seat, i) => ({
         ...publicPlayer(seat), kind: seat.kind, ready: seat.ready, online: online(i, seat),
-        reserved: seat.kind === "bot" && !!seat.token,
-        invitable: invited(current.game, seat)
+        reserved: seat.kind === "bot" && !!seat.token
       }));
       result.me = index;
       result.token = me.token;
@@ -267,8 +180,6 @@
       return result;
     }
     function boot(req) {
-      if (req.snapshot !== undefined) return bootSnapshot(req);
-      valid(req.invites === undefined || Array.isArray(req.invites) && req.invites.length === 0);
       const {size} = req;
       valid(inRange(size, 4) && size >= 2, "游戏人数应为 2 至 4 人");
       valid(req.open === undefined || typeof req.open === "boolean");
@@ -279,23 +190,6 @@
       const seats = [host];
       for (let i = 1; i < size; i++) seats.push(slot(seats, i, levels[i - 1]));
       return {id: secureToken().slice(0, 16), name, seats, game: null, rev: 1, open: req.open === true};
-    }
-    function bootSnapshot(req) {
-      valid(req.open === undefined || typeof req.open === "boolean");
-      const game = soloSnapshot(req.snapshot, core);
-      const size = game.players.length;
-      valid(req.size === undefined || req.size === size, "单机存档和房间人数不一致");
-      const invites = req.invites === undefined ? [] : req.invites;
-      valid(Array.isArray(invites) && invites.length < size && new Set(invites).size === invites.length &&
-        invites.every(i => Number.isInteger(i) && i > 0 && i < size), "请选择有效的电脑席位");
-      const name = nameOf(req.name || game.players[0].name + "的房间", 32);
-      const seats = game.players.map((player, i) => ({
-        ...publicPlayer(player), kind: i === 0 ? "host" : "bot", ready: true, invitable: invites.includes(i),
-        token: i === 0 ? secureToken() : null, ticket: i === 0 ? req.id || null : null, history: []
-      }));
-      const room = {id: secureToken().slice(0, 16), name, seats, game, rev: 1, open: req.open === true};
-      if (game.phase === "cover") room.coverRev = room.rev;
-      return room;
     }
     function assignBot(r, index, level) {
       const seat = r.seats[index], p = r.game.players[index];
@@ -312,16 +206,6 @@
           valid(typeof req.ready === "boolean");
           seat.ready = req.ready;
           break;
-        case "invite": {
-          ownerOnly(i, local);
-          check(r.game && r.game.phase !== "end", "PHASE", "只能在进行中的对局邀请朋友");
-          valid(inRange(req.seat, r.seats.length - 1) && req.seat > 0 && typeof req.open === "boolean",
-            "请选择有效的电脑席位");
-          const other = r.seats[req.seat];
-          check(nativeBot(other), "RESERVED", "该席位属于原玩家，无法交给其他人");
-          other.invitable = req.open;
-          break;
-        }
         case "seat": {
           ownerOnly(i, local);
           const n = req.seat;
@@ -351,6 +235,9 @@
           check(r.seats.every((s, n) => s.ready && online(n, s)), "NOT_READY", "请等待所有玩家上线并准备");
           r.game = core.create({players: r.seats.map(publicPlayer), seed: config.seed() >>> 0});
           r.game = core.advanceBots(r.game);
+          // From this point only the original players' tokens may enter.
+          r.seats.forEach(s => { s.ticket = null; });
+          if (!canReconnect(r)) r.open = false;
           break;
         case "act":
           check(r.game && r.game.phase !== "end", "PHASE", "当前没有进行中的对局");
@@ -399,6 +286,9 @@
       const {links} = context;
       const local = context.local === true;
       valid(object(req) && typeof req.op === "string");
+      check(!["snapshot", "import", "invite", "invites", "share"].includes(req.op) &&
+        !["snapshot", "import", "invite", "invites"].some(key => key in req),
+        "FORBIDDEN", "只能从局域网大厅创建新房间，开局后不能邀请玩家");
       if (req.op === "hello") {
         check(local || current && current.open, "CLOSED", "房间暂未开放");
         return reply(local, links);
@@ -409,7 +299,9 @@
         valid(typeof req.id === "string" && /^[A-Za-z0-9_.:-]{1,100}$/.test(req.id), "无效请求编号");
       if (req.op === "create") {
         check(local, "FORBIDDEN", "请在自己的设备创建房间");
-        if (current && req.id && current.seats[0].ticket === req.id) return reply(true, links, 0);
+        valid(Object.keys(req).every(k => ["op","id","profile","name","size","open","levels"].includes(k)),
+          "请在局域网大厅创建新房间");
+        if (current && !current.game && req.id && current.seats[0].ticket === req.id) return reply(true, links, 0);
         check(!current, "BUSY", "本机已有房间，请先返回或挂起");
         current = boot(req);
         suspended = null;
@@ -419,9 +311,15 @@
       }
       if (req.op === "resume") {
         check(local, "FORBIDDEN", "只有房主设备可载入存档");
+        valid(req.open === undefined || typeof req.open === "boolean");
+        if (req.roomId !== undefined)
+          check(req.roomId === (current || suspended)?.id, "CLOSED", "房间已切换，请刷新大厅");
+        if (current && req.open !== undefined)
+          check(current.open === req.open, "PHASE", "请先挂起当前房间，再从大厅选择恢复方式");
         if (!current) {
           check(suspended, "NO_SAVE", "没有可恢复的存档");
-          current = {...suspended, open: false, rev: suspended.rev + 1};
+          check(!req.open || canReconnect(suspended), "PHASE", "此存档没有可以重连的原玩家");
+          current = {...suspended, open: req.open === true, rev: suspended.rev + 1};
           if (current.game && current.game.phase === "cover") current.coverRev = current.rev;
           suspended = null;
           lastSeen.fill(0);
@@ -431,6 +329,7 @@
       }
       if (req.op === "join") {
         check(current && current.open, "CLOSED", "房间暂未开放");
+        check(!current.game, "PHASE", "本局已经开始，仅限原玩家使用原设备重连");
         if (req.roomId !== undefined) check(req.roomId === current.id, "CLOSED", "房间已切换，请重新加入");
         // An initial join has no player credential. Only a high-entropy ticket may
         // replay that exchange and return the original credential.
@@ -440,27 +339,20 @@
           const existing = current.seats.findIndex((s, i) => i > 0 && s.token && s.ticket === ticket);
           if (existing >= 1) return reply(local, links, existing);
         }
-        const game = current.game;
-        const n = current.seats.findIndex(s => game ? invited(game, s) : s.kind === "open");
-        if (game) check(n >= 1, "PHASE", "本局暂未开放可接手的电脑席位，请使用原设备恢复");
-        else check(n >= 1, "FULL", "已没有空位");
+        const n = current.seats.findIndex(s => s.kind === "open");
+        check(n >= 1, "FULL", "已没有空位");
         const next = copy(current);
-        const guest = human(next.seats, n, req.profile, secureToken(), ticket);
-        if (game) {
-          const previous = next.seats[n];
-          guest.ready = true;
-          guest.color = previous.color;
-          guest.difficulty = previous.difficulty;
-          Object.assign(next.game.players[n], publicPlayer(guest));
-        }
-        next.seats[n] = guest;
+        next.seats[n] = human(next.seats, n, req.profile, secureToken(), ticket);
         next.rev++;
-        if (next.game && next.game.phase === "cover") next.coverRev = next.rev;
         current = next;
         revision++;
         return reply(local, links, n);
       }
       const i = identity(req.token, local);
+      if (req.op === "lan" || (req.op === "seat" && req.level === "open")) {
+        ownerOnly(i, local);
+        check(!current.game, "PHASE", "只有开局前的大厅可以开放席位或切换局域网");
+      }
       if (req.op === "close") {
         ownerOnly(i, local);
         suspended = {...current, open: false};
@@ -481,7 +373,6 @@
       }
       const next = copy(current);
       mutate(next, i, req, local);
-      if (next.game && next.game.phase === "end") next.seats.forEach(s => { s.invitable = false; });
       next.rev++;
       if (next.game && next.game.phase === "cover") {
         const sameWindow = req.op === "act" && current.game && current.game.phase === "cover"
@@ -523,7 +414,7 @@
       handle, checkpoint, restore,
       revision: () => revision,
       isOpen: () => !!(current && current.open),
-      advertise: () => current && current.open ? summary(current, true) : null,
+      advertise: () => current && !current.game && current.open ? summary(current, true) : null,
       exportSave: () => current || suspended ? {schema: VERSION, room: copy(current || suspended)} : null
     });
   }

@@ -10,7 +10,6 @@ const discovery = require("./discovery.cjs");
 
 const DEFAULT_PORT = 37682;
 const MAX_BODY = 16384;
-const MAX_LOCAL_BODY = 512 * 1024;
 const MIME = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -183,7 +182,7 @@ async function start(options = {}) {
       }
     }
     if (!lan.size) throw new Error("未找到可用的局域网 IPv4 地址。请连接同一路由器或先关闭局域网开关");
-    if (!simulated && !udp) {
+    if (!simulated && !udp && host.advertise()) {
       try { udp = await discovery.advertise(() => host.advertise(), port); }
       catch { udp = null; }
     }
@@ -226,11 +225,15 @@ async function start(options = {}) {
         return failure("SAVE", "进度写入失败，本次操作未生效，请检查存储空间与目录权限");
       }
       if (wasOpen && !host.isOpen()) await closeLan();
+      if (udp && !host.advertise()) {
+        udp.close();
+        udp = null;
+      }
     }
     if (shutdown) shuttingDown = true;
     if (local) {
       Object.assign(result, windows);
-      result.links = host.isOpen() ? allLinks() : [];
+      result.links = host.advertise() ? allLinks() : [];
       if (storage.warning()) result.warning = storage.warning();
     }
     return result;
@@ -267,7 +270,7 @@ async function start(options = {}) {
     if (req.headers["content-encoding"] ||
         !/^application\/json(?:\s*;\s*charset\s*=\s*"?utf-8"?)?$/i.test(req.headers["content-type"] || ""))
       return json(res, failure("BAD_REQUEST", "仅支持 JSON 请求"), 415);
-    const limit = local ? MAX_LOCAL_BODY : MAX_BODY;
+    const limit = MAX_BODY;
     if (Number(req.headers["content-length"]) > limit)
       return json(res, failure("BAD_REQUEST", "请求数据过大"), 413);
     let message;
@@ -282,17 +285,23 @@ async function start(options = {}) {
     // The installed desktop page sends hello after rendering the main menu.
     // An open TCP socket or a guest's request cannot tell us that it started.
     if (local && result.ok && message.op === "hello" && options.onLocalHello)
-      options.onLocalHello();
+      options.onLocalHello(req.headers.referer);
     if (result.ok && message.op === "shutdown") {
+      // The HTTP 'finish' event only means that Node queued the response.
+      // Do not destroy the keep-alive connection with the final JSON in flight.
+      const socket = req.socket;
+      res.setHeader("Connection", "close");
       let scheduled = false;
-      const shutdown = () => {
+      const grace = setTimeout(shutdown, 750);
+      function shutdown() {
         if (scheduled) return;
         scheduled = true;
+        clearTimeout(grace);
+        socket.removeListener("close", shutdown);
         setImmediate(() => close().then(() => options.onShutdown?.()).catch(onError));
-      };
-      res.once("finish", shutdown);
-      res.once("close", shutdown);
-      if (res.destroyed) shutdown();
+      }
+      socket.once("close", shutdown);
+      if (socket.destroyed) shutdown();
     }
     json(res, result);
   }

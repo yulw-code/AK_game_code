@@ -6,6 +6,27 @@
   const botNames=['灰隼','赤沙','琥珀','青桦','暮鸦','雾港'];
   const {faceNames}=F;
   const fileMode=location.protocol==='file:';
+  // A short-lived title lets the desktop launcher find only the app window
+  // it requested, even when Chrome hands the launch to a different process.
+  const originalTitle=document.title;
+  const windowId=location.hostname==='127.0.0.1'&&location.protocol==='http:'&&
+    /(?:^\?|&)fw=([0-9a-f]{32})(?:&|$)/.exec(location.search||'')?.[1];
+  let titleTimer;
+  F.identifyWindow=()=>{
+    if(!windowId)return false;
+    clearTimeout(titleTimer);
+    document.title='游城拓荒 · '+windowId;
+    titleTimer=setTimeout(()=>{document.title=originalTitle},2800);
+    return true;
+  };
+  F.identifyWindow();
+  document.addEventListener('error',e=>{
+    const img=e.target;
+    if(img?.tagName!=='IMG'||!img.classList.contains('brand'))return;
+    const alt=document.createElement('span');
+    alt.className='brand wordmark';alt.textContent=img.alt;
+    img.replaceWith(alt);
+  },true);
   const info=(k,v)=>`<span class="kv"><small>${esc(k)}</small><b>${esc(v)}</b></span>`;
   const tabs=(cmd,values,value,cls='')=>`<div class="tabs ${cls}">${Object.entries(values).map(([k,v])=>btn(cmd,k,esc(v),k===String(value)?'active':'',false,'',k===String(value))).join('')}</div>`;
   const saves=()=>[0,1,2].map(i=>get('solo.'+i)).filter(x=>x?.state?.version===1&&x?.state?.players?.length&&Number.isInteger(x.slot)).sort((a,b)=>b.time-a.time);
@@ -34,7 +55,7 @@
           <div class="mini-row">${btn('open','saves',icon('save')+'本地存档','glass')}${btn('help','',icon('book')+'玩法指南','glass')}</div>
         </div>
       </div>
-      <div class="home-foot"><span>本地试玩　/　基础版　v0.1.0</span><span class="end-tools">${S.platform==='windows'?btn('quit','',icon('exit')+'退出游戏','link-light'):''}</span></div>
+      <div class="home-foot"><span>本地试玩　/　基础版　v0.1.1</span><span class="end-tools">${S.platform==='windows'?btn('quit','',icon('exit')+'退出游戏','link-light'):''}</span></div>
       </section>`;
   };
   F.pages.setup=()=>{
@@ -54,26 +75,52 @@
               ${i===0?btn('profile','',mark('first')+'先手 · 你 '+icon('edit'),'edit-id'):tabs('level',Object.fromEntries(Object.entries(levels).slice(1).map(([k,v])=>[i+'-'+k,v])),i+'-'+pl.difficulty,'sm')}
             </div>`).join('')}</div>
             <p class="setup-help note">${icon('bot')} ${labels[players[1].difficulty]}</p>
-            <div class="setup-actions">${btn('help','',icon('book')+'规则','plain')}${btn('newSolo','',`开始对局 ${icon('next')}`,'gold')}</div>
+            <div class="setup-actions">${F.pages.briefing?btn('briefing','',icon('book')+'首局教学','plain'):btn('help','',icon('book')+'规则','plain')}${btn('newSolo','',`开始对局 ${icon('next')}`,'gold')}</div>
           </div>
         </section>
       </div></section>`;
   };
   if(![2,3,4].includes(S.size))S.size=2;
   if(Array.isArray(get('levels'))&&get('levels').length===3&&get('levels').every(x=>['easy','normal','hard'].includes(x)))S.levels=get('levels');
-  function roster(){
+  function roster(teaching=false){
     const p=S.profile, players=[{...p,bot:false,difficulty:'normal'}];
-    for(let i=1;i<S.size;i++){
+    for(let i=1;i<(teaching?2:S.size);i++){
       const color=(p.color+i)%6;
-      players.push({name:botNames[color]===p.name?'巡旅者':botNames[color],color,avatar:(p.avatar+i)%6,bot:true,difficulty:S.levels[i-1]});
+      players.push({name:botNames[color]===p.name?'巡旅者':botNames[color],color,avatar:(p.avatar+i)%6,bot:true,difficulty:teaching?'easy':S.levels[i-1]});
     }
     return players;
   }
   H.size=n=>{S.size=+n;set('size',+n);F.render()};
   H.level=id=>{const [i,level]=id.split('-');S.levels[i-1]=level;set('levels',S.levels);F.render()};
   H.solo=()=>{S.mode='solo';F.go('setup')};
-  H.home=()=>{S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.mode='solo';F.go('home')};
+  H.home=()=>{S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.teaching=false;S.lastReplay=null;S.mode='solo';F.go('home')};
   H.lan=()=>F.lan?.open();
+  F.enterRegistration=()=>{
+    if(!S.firstVisit||!F.pages.register)return false;
+    if(!S.registration)S.registration={...S.profile,name:''};
+    const prev=!S.remote&&saves().find(x=>x.state.phase!=='end')?.state;
+    S.priorSave=prev?`${prev.players.length} 人桌 · 第 ${prev.round} 回合`:'';
+    F.go('register');
+    return true;
+  };
+  F.completeRegistration=profile=>{
+    if(S.screen!=='register'||!S.firstVisit)return;
+    const name=clean(profile.name);
+    if(!name){toast('请填写昵称');$('registerName')?.focus();return}
+    S.profile={name,avatar:profile.avatar,color:profile.color};
+    const stored=set('profile',S.profile);
+    S.firstVisit=false;S.registration=null;
+    if(S.remote){F.go('lan');F.lan.open()}
+    else H.briefing();
+    if(!stored)toast('档案仅本次有效，浏览器未允许本地存储',5000);
+  };
+  H.briefing=()=>{
+    S.briefingStep=0;F.go('briefing');
+  };
+  F.finishBriefing=mode=>{
+    if(S.screen!=='briefing')return;
+    if(mode==='guided')H.newSolo('guided');else H.home();
+  };
   H.profile=()=>{S.draft={...S.profile};F.open('profile')};
   F.dialogs.profile=()=>{
     const d=S.draft;
@@ -97,11 +144,13 @@
     return dialog('游戏设置',`<div class="settings">
       ${row('sfx','操作音效','点击按钮与落子时播放短音效')}
       ${row('motion','界面动效','菜单、卡牌与标记的过渡动画')}
+      <div class="speed-setting"><b>对手行动演示</b>${tabs('playback',{normal:'正常',fast:'快速',manual:'手动',off:'关闭'},S.prefs.playback,'sm')}</div>
       ${row('confirm','地图操作确认','在地图上点选目标后先显示费用和结果')}
-      </div><div class="about">游城拓荒 · 铸基者　v0.1.0<br>本地试玩，使用项目内的规则书、实拍与宣传图。部分设施、事件和地图连接为试玩设计。</div>`,
+      </div><div class="about">游城拓荒 · 铸基者　v0.1.1<br>本地试玩，使用项目内的规则书、实拍与宣传图。部分设施、事件和地图连接为试玩设计。</div>`,
       (document.fullscreenEnabled?btn('full','',icon('expand')+'切换全屏','plain'):'')+btn('dismiss','','完成','gold'),'compact');
   };
   H.toggle=k=>{S.prefs[k]=!S.prefs[k];set('prefs',S.prefs);document.body.classList.toggle('still',!S.prefs.motion);F.overlay()};
+  H.playback=k=>{if(['normal','fast','manual','off'].includes(k)){S.prefs.playback=k;set('prefs',S.prefs);F.overlay()}};
   F.dialogs.saves=()=>{
     const saved=saves();
     const entries=saved.map(x=>{
@@ -116,49 +165,69 @@
   },true);
   function save(){
     if(!S.local)return;
-    const ok=set('solo.'+S.saveSlot,{time:Date.now(),slot:S.saveSlot,state:S.local});
+    const ok=set('solo.'+S.saveSlot,{time:Date.now(),slot:S.saveSlot,state:S.local,teaching:S.teaching});
     if(!ok&&!S.warn){S.warn=true;toast('本地存储不可用。请勿关闭本次对局。',5000)}
     S.saved=ok;
   }
-  function begin(slot){
-    const st=C.create({players:roster(),seed:newSeed()});
+  function begin(slot,teaching=false){
+    const st=C.create({players:roster(teaching),seed:newSeed()});
+    S.teaching=teaching;S.lastReplay=null;
     S.mode='solo';S.saveSlot=slot;S.local=st;S.previous=null;S.zoom=1;S.v=null;save();
     F.syncGame(C.view(st,0));
   }
-  H.newSolo=()=>{
+  H.newSolo=mode=>{
+    const teaching=mode==='guided';
     const all=saves(), free=[0,1,2].find(i=>!all.some(x=>x.slot===i));
-    if(free!==undefined){begin(free);return}
+    if(free!==undefined){begin(free,teaching);return}
     const toReplace=all.slice().reverse().find(x=>x.state.phase==='end')||all[all.length-1];
-    if(toReplace.state.phase==='end')begin(toReplace.slot);
-    else F.ask('三份存档已满',`开始新局将覆盖最早的第 ${toReplace.state.round} 回合存档。也可以去本地存档里挑选要删除的一局。`,'覆盖并开始',()=>begin(toReplace.slot),true);
+    if(toReplace.state.phase==='end'&&!teaching)begin(toReplace.slot);
+    else F.ask('三份存档已满',`开始${teaching?'教学局':'新局'}将覆盖「${toReplace.state.players[0].name}」的第 ${toReplace.state.round} 回合存档。也可以去本地存档里挑选要删除的一局。`,'覆盖并开始',()=>begin(toReplace.slot,teaching),true);
   };
   H.resumeSolo=id=>{
     const saved=get('solo.'+id);
     if(!saved?.state){toast('没有找到这份存档');return}
     try{
       const st=C.advanceBots(saved.state),v=C.view(st,0);
+      S.teaching=!!saved.teaching;S.lastReplay=null;
       S.mode='solo';S.saveSlot=+id;S.local=st;S.v=null;S.previous=null;S.zoom=1;save();
       F.syncGame(v);
     }catch{toast('这份存档无法读取。已为你保留原文件。',3800)}
   };
   F.commit=async id=>{
-    if(S.busy||!S.v?.options.some(o=>o.id===id))return;
+    if(S.busy||S.replay||!S.v?.options.some(o=>o.id===id))return;
     if(S.mode==='lan'){await F.lan.act(id);return}
     S.busy=true;
     try{
       const before=S.local;
-      const after=C.advanceBots(C.act(before,0,{id}));
+      const submitted=C.act(before,0,{id});
+      const replay=F.playback?.capture(submitted);
+      const after=C.advanceBots(submitted,replay?.observe);
       const view=C.view(after,0);
       S.previous=before;S.local=after;save();
-      F.syncGame(view);
+      F.syncGame(view,replay?.finish());
       F.sound('piece');
     }finally{S.busy=false}
   };
   H.undo=()=>{
     if(!S.previous||S.mode!=='solo')return;
-    S.local=S.previous;S.previous=null;S.v=null;save();F.syncGame(C.view(S.local,0));toast('已回到上一步');
+    S.local=S.previous;S.previous=null;S.v=null;S.lastReplay=null;save();F.syncGame(C.view(S.local,0));toast('已回到上一步');
   };
-  H.quit=()=>F.ask('退出游戏','保存当前进度并关闭本机主机。','保存并退出',()=>F.lan.shutdown());
+  H.quit=()=>{
+    if(S.platform!=='windows'||S.remote)return;
+    const inSolo=S.mode==='solo'&&S.screen==='game'&&S.local;
+    if(inSolo&&!S.saved)save();
+    if(inSolo&&!S.saved){
+      F.ask('进度还未保存','这台设备没有成功写入存档。退出会丢失未保存的进度。','仍然退出',()=>F.lan.shutdown(),true);
+      return;
+    }
+    F.ask('退出游戏',S.mode==='lan'?'将保存并挂起房间，其他玩家会断开。可在联机大厅恢复。':
+      (inSolo?'本局进度已保存在这台设备上。':'')+'将关闭游戏并挂起正在运行的本机房间。','保存并退出',()=>F.lan.shutdown());
+  };
+  H.teach=()=>{
+    if(S.mode!=='solo'||!S.local)return;
+    S.teaching=!S.teaching;save();S.modal=null;F.render();
+    toast(S.teaching?'规则引导已开启。可随时在对局菜单中关闭。':'本局已关闭规则引导');
+  };
   H.exitMatch=()=>{
     if(S.mode==='lan')return F.lan.exit();
     save();
@@ -174,7 +243,8 @@
     const chapters=[
       [
         ['选择起点','点击高亮的绿色罗盘，选择城市停靠点和事件奖励。三、四人局若从 B-01 出发，额外获得三种普通资源各 2 个。','explore'],
-        ['盖放一张角色牌','选择本回合想使用的角色。先手可发动策略和计谋两项效果，其他人可选一项。整回合不翻牌，收尾时收回所有角色弃牌。','first'],
+        ['每回合暗选一张','基础版每人起手都是雷蛇、极境、德克萨斯、坎诺特和锡人。每回合各从自己手里选 1 张盖放，允许选同一角色。头像和手牌互不影响。','first'],
+        ['翻牌与回收','先手可发动策略和计谋两项效果，其他人可选一项。用完的牌进弃牌区。整回合不翻牌，收尾时收回盖牌和所有弃牌。手牌用空，下次选牌前收回弃牌。'],
         ['每人行动两轮','每轮做一次主要行动。前后都能使用角色、宣告城市样式。选中地图地点或航道可查看可用行动。','deploy'],
         ['采集和收尾','勾选要采集的地点，确认获得的资源和路费。八回合后，累计分数、区块控制和剩余资源一起计分。','rock'],
         ['双人有额外步骤','使用三人地图，起点不能选 B-01。后手可额外部署一次并获得 3 分。每回合盖牌前，双方各移除一张供应区设施。']
@@ -196,13 +266,15 @@
       ],
       [
         ['开一桌','在客户端的局域网页面创建房间，设置真人和电脑席位，开放局域网。同一可信网络的朋友可搜索、输入地址或扫码。','first'],
-        ['从单人局邀请','在对局菜单选「向局域网开放本局」，指定能让朋友接替的电脑。联机房间会保存为副本，原来的单机局仍能继续。'],
+        ['先组桌，再开始','单机局始终独立。朋友只能在联机大厅入座。开局后不再邀请新玩家，也不能替换电脑席位。'],
         ['开始','所有真人入座并准备后，由房主开始。每个人只看自己的盖牌和手牌。房主需保持游戏运行。'],
-        ['中断后','用原来的设备、地址和浏览器重新打开游戏。房主恢复存档后需要再次开放局域网。掉线的座位可交给电脑，稍后取回。'],
+        ['中断后','在联机大厅恢复原房间，允许原玩家重连。访客请用原来的设备、地址和浏览器返回。掉线的座位可交给电脑，稍后取回。'],
         ['首次连接','在 Windows 防火墙提示中只为信任的专用网络允许游戏。双方应连接同一个路由器，访客 Wi-Fi 可能会隔离设备。']
       ]
     ];
-    return dialog('玩法指南',tabs('guide',{0:'一局流程',1:'六种行动',2:'结算与读图',3:'局域网'},S.guide,'guide-tabs')+`<div class="guide-list">${chapters[S.guide].map(x=>block(...x)).join('')}</div>`,btn('gallery','',icon('cards')+'原牌图鉴','plain')+btn('dismiss','','明白了','gold'),'guide');
+    const teach=F.pages.briefing&&S.screen==='home'?btn('briefing','','首局教学','plain'):
+      S.mode==='solo'&&S.screen==='game'&&!S.v.results?btn('teach','',S.teaching?'关闭引导':'开启引导','plain'):'';
+    return dialog('玩法指南',tabs('guide',{0:'一局流程',1:'六种行动',2:'结算与读图',3:'局域网'},S.guide,'guide-tabs')+`<div class="guide-list">${chapters[S.guide].map(x=>block(...x)).join('')}</div>`,btn('gallery','',icon('cards')+'原牌图鉴','plain')+teach+btn('dismiss','','明白了','gold'),'guide');
   };
   F.dialogs.pause=()=>{
     const p=S.v;
@@ -210,14 +282,12 @@
     return dialog('对局菜单',`<div class="pause-meta">${info('进度',`第 ${p.round} 回合`)}${info('模式',S.mode==='solo'?`${p.players.length} 人 · 单机`:'局域网')}${info('存档',S.mode==='lan'?'房主保存':S.saved?'已自动保存':'临时进度')}</div><div class="pause-grid">
       ${item('book','help','玩法指南')}${item('gear','open','设置',false,'settings')}${item('log','sheet','行动记录',false,'log')}
       ${S.mode==='solo'?item('load','undo','撤回上一步',!S.previous):item('lan','manage','房间管理')}
-      ${S.mode==='solo'&&p.phase!=='end'&&!S.remote&&['windows','android'].includes(S.platform)&&F.lan?.share?btn('shareMatch','',icon('lan')+'向局域网开放本局','gold open-table'):''}
+      ${S.mode==='solo'&&p.phase!=='end'?item('book','teach',S.teaching?'关闭规则引导':'开启规则引导'):''}
+      ${S.lastReplay&&F.playback?item('play','replayLast','回看对手行动'):''}
+      ${S.platform==='windows'&&!S.remote?item('exit','quit','退出游戏'):''}
     </div>`,btn('exitMatch','',S.mode==='solo'?(S.saved?'保存并返回':'返回主菜单'):'离开房间','plain')+btn('dismiss','','继续对局','gold'),'compact');
   };
   H.manage=()=>{S.modal=null;F.overlay();return F.lan.manage()};
-  H.shareMatch=()=>{
-    if(S.mode!=='solo'||!S.local||S.remote||S.v.phase==='end')return;
-    save();return F.lan.share();
-  };
   const previousDismiss=H.dismiss;
   H.dismiss=()=>{
     if(S.modal==='guide'){const m=S.beforeGuide;S.beforeGuide=null;F.open(m||null);return}
@@ -225,6 +295,9 @@
   };
   H.back=()=>{
     if(S.modal){H.dismiss();return true}
+    if(S.replay){H.replaySkip();return true}
+    if(S.screen==='register')return false;
+    if(S.screen==='briefing'){H.home();return true}
     if(S.screen==='game'){F.gameBack();return true}
     if(S.screen==='setup'){H.home();return true}
     if(S.screen!=='home'&&F.lan?.back)return F.lan.back();
@@ -253,7 +326,7 @@
       if(e.target.classList.contains('veil'))H.dismiss();
       return;
     }
-    if(b.disabled||!H[b.dataset.do]||S.busy)return;
+    if(b.disabled||!H[b.dataset.do]||S.busy||S.replay&&!b.dataset.do.startsWith('replay'))return;
     const action=b.dataset.do,t=performance.now();
     const signature=action+'|'+(b.dataset.v||'');
     if(['commit','choose','hintGo','newSolo','exitMatch','yes'].includes(action)&&signature===lastCommand&&t-lastTime<210)return;
@@ -264,7 +337,8 @@
   });
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'){e.preventDefault();H.back();return}
-    if(e.key==='Enter'&&e.target.id==='nickname'&&!e.isComposing){e.preventDefault();H.saveProfile();return}
+    if(S.replay&&F.playback?.key(e))return;
+    if(e.key==='Enter'&&e.target.id==='nickname'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();H.saveProfile();return}
     if(e.key==='Tab'&&S.modal){
       const list=[...$('overlay').querySelectorAll('button:not(:disabled),input,select,[tabindex="0"]')];
       const start=list[0],end=list[list.length-1];
@@ -273,6 +347,8 @@
     }
   });
   window.addEventListener('error',e=>{if(e.message)toast('界面遇到问题，请重新载入并继续存档。',5000)});
-  F.render();
+  const hostPage=fileMode||['127.0.0.1','localhost'].includes(location.hostname);
+  if(windowId)S.platform='windows';
+  if(!hostPage||!F.enterRegistration())F.render();
   if(F.lan?.init)Promise.resolve(F.lan.init()).catch(e=>{if(!fileMode)console.warn(e)});
 })();

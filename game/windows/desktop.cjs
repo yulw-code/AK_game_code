@@ -11,9 +11,25 @@ const port = Number(process.env.FRONTIER_HOST_PORT || 37682);
 const dataDir = process.env.FRONTIER_HOST_DATA;
 const fallbackDataDir = process.env.FRONTIER_FALLBACK_DATA;
 
+// Pass only a launch id to the parent. A regular local tab may also be
+// running the game, and closing an older app window must not stop its host.
+function pageReady(referer) {
+  let label = "";
+  try {
+    const url = new URL(referer);
+    if (url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname) &&
+        Number(url.port || 80) === server?.port) {
+      const id = url.searchParams.get("fw");
+      label = /^[a-f0-9]{32}$/.test(id || "") ? " " + id : " OTHER";
+    }
+  } catch { /* Older clients may omit the referrer. */ }
+  process.stdout.write("UI_READY" + label + "\n");
+}
+
 function finish() {
   if (stopped) return;
   stopped = true;
+  if (!process.stdout.destroyed) process.stdout.write("STOPPING\n");
   process.stdin.pause();
   process.stdin.destroy();
   // After the server released its locks, an inherited Windows pipe must not
@@ -49,7 +65,7 @@ if (!dataDir || !fallbackDataDir) fail(new Error("请双击游城拓荒.exe 启�
 else start({
   root: path.join(__dirname, "game"), port, dataDir, fallbackDataDir, rememberPort: true,
   loopbackLAN: smoke, onShutdown: finish,
-  onLocalHello: () => process.stdout.write("UI_READY\n")
+  onLocalHello: pageReady
 }).then(instance => {
   server = instance;
   if (stopping) return quit();
