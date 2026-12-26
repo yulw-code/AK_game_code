@@ -13,7 +13,7 @@
   const main=['deploy','shift','explore','move','build','special'];
   const mapActions=['deploy','shift','explore','move'];
   const short={deploy:'部署',shift:'调度',explore:'探索',move:'城市移动',build:'建设',special:'特殊行动',reveal:'使用角色牌',style:'宣告样式',prune:'移除供应',cover:'盖放角色',start:'选择起点',collect:'采集'};
-  const tabs={map:['map','公共地图'],hand:['cards','角色牌'],supply:['market','设施供应'],city:['city','我的城市'],styles:['map','城市样式'],log:['log','记录'],status:['people','玩家']};
+  const tabs={map:['map','公共地图'],hand:['cards','角色牌'],supply:['market','设施供应'],city:['city','我的城市'],styles:['map','城市样式'],partners:['people','合作企业'],log:['log','记录'],status:['people','玩家']};
   const areaInk={A:'#3f78ab',B:'#bb592a',C:'#31857b',D:'#785694',E:'#908326',F:'#ac332e',G:'#317359',R:'#57595d'};
   const legend={green:'绿色',yellow:'黄色',red:'红色'};
   const tint={red:'红色',yellow:'黄色',blue:'蓝色',wild:'多彩'};
@@ -28,6 +28,8 @@
   function nextSheet(v){
     if(v.phase==='end')return 'results';
     if(!v.options.length)return '';
+    const extra=F.enterprise?.next(v);
+    if(extra)return extra;
     if(v.step==='event')return 'event';
     if(v.step==='cover')return 'hand';
     if(v.step==='prune'||v.options.some(o=>o.card&&o.kind==='select'&&find(v.supply,o.card)))return 'supply';
@@ -37,30 +39,41 @@
   }
   function clearPick(){
     S.group='';S.focus=null;S.pick=null;S.recommend=null;S.inspected=null;S.more=false;S.mapId=null;
+    S.review=null;S.compare=false;
   }
-  // The engine caps the public log. Find its retained tail so a new round never
-  // repeats a prior opponent turn, even when the oldest events have scrolled off.
-  function otherMoves(before,after){
+    // Only public log entries are numbered. Stable seat numbers distinguish
+  // players with identical nicknames, even when a full 120-line log rolls over.
+  F.deltaLog=(before,after)=>{
     const old=before.log,now=after.log;
     let n=Math.min(old.length,now.length);
+    if(Number.isSafeInteger(before.logStart)&&Number.isSafeInteger(after.logStart)){
+      n=Math.max(0,Math.min(n,before.logStart+old.length-after.logStart));
+    }
     while(n&&!old.slice(-n).every((s,i)=>s===now[i]))--n;
     const moves=[];
-    for(const line of now.slice(n)){
-      const plain=line.replace(/^第\d+回合 · /,'');
-      const who=after.players.slice().sort((a,b)=>b.name.length-a.name.length).find(p=>plain.startsWith(p.name+' '));
-      if(!who||who.seat===after.seat)continue;
-      const title=plain.slice(who.name.length+1);
-      if(title==='已盖放。'||title==='获得先手。')continue;
-      moves.push({seat:who.seat,title});
+    for(let i=n;i<now.length;i++){
+      const plain=now[i].replace(/^第\d+回合 · /,'');
+      const seat=after.logSeats?.[i];
+      // Untagged saves from earlier builds only contain the display text.
+      const who=seat==null
+        ?after.players.slice().sort((a,b)=>b.name.length-a.name.length).find(p=>plain.startsWith(p.name+' '))
+        :after.players[seat];
+      if(who&&plain.startsWith(who.name+' ')){
+        const round=Number(/^第(\d+)回合 · /.exec(now[i])?.[1])||before.round;
+        moves.push({seat:who.seat,title:plain.slice(who.name.length+1),round});
+      }
     }
     return moves;
-  }
+  };
+  const otherMoves=(before,after)=>F.deltaLog(before,after)
+    .filter(m=>m.seat!==after.seat&&m.title!=='已盖放。'&&m.title!=='获得先手。');
   F.syncGame=(v,frames)=>{
     const was=S.v, fresh=S.screen!=='game'||!was||was.seat!==v.seat;
-    const sameChoice=!fresh&&was.step==='cover'&&v.step==='cover'&&was.round===v.round&&v.options.length&&was.options.length;
+    const sameChoice=!fresh&&was.step===v.step&&['cover','draft'].includes(v.step)&&was.round===v.round&&v.options.length&&was.options.length&&
+      (v.step==='cover'||v.options[0].id===was.options[0].id);
     const bothWaiting=!fresh&&!was.options.length&&!v.options.length&&v.phase!=='end';
     if(fresh){S.zoom=1;S.pan={x:0,y:0};S.modal=null;S.moves=[];S.lastReplay=null;F.playback?.clear()}
-    else if(!bothWaiting||was.log[was.log.length-1]!==v.log[v.log.length-1]){
+    else if(!bothWaiting||was.logStart!==v.logStart||was.log.length!==v.log.length||was.log[was.log.length-1]!==v.log[v.log.length-1]){
       S.moves=otherMoves(was,v);
     }
     if(!(sameChoice||bothWaiting)){
@@ -75,7 +88,8 @@
   };
   const update=()=>{S.modal=null;F.render()};
   F.gameBack=()=>{
-    if(S.pick||S.focus||S.more||S.inspected||S.mapId){S.pick=null;S.focus=null;S.recommend=null;S.more=false;S.inspected=null;S.mapId=null;update()}
+    if(S.review!=null)H.showDecision();
+    else if(S.pick||S.focus||S.more||S.inspected||S.mapId){S.pick=null;S.focus=null;S.recommend=null;S.more=false;S.inspected=null;S.mapId=null;update()}
     else if(S.sheet||S.group){H.closeSheet()}
     else F.open('pause');
   };
@@ -86,6 +100,7 @@
     update();
   };
   H.showDecision=()=>{clearPick();S.sheet=nextSheet(S.v);S.inspect=S.v.seat;update()};
+  H.compare=()=>{S.compare=!S.compare;update()};
   H.player=id=>{
     clearPick();S.inspect=+id;S.sheet='status';update();
   };
@@ -124,6 +139,12 @@
   };
   H.pin=id=>{
     if(S.blockClick>Date.now())return;
+    if(S.review!=null){
+      const area=place(id)?.area;
+      const i=S.v.areas.findIndex(a=>a.id===area);
+      if(i>=0)return H.reviewArea(i);
+      return;
+    }
     const list=options().filter(o=>selectable(o)&&o.target===id);
     S.more=false;S.recommend=null;S.inspected=null;
     if(list.length===1){
@@ -144,35 +165,44 @@
     update();
   };
   const pieceColor=p=>['blue','red','yellow','green','blue','green'][p.color]||'blue';
-  const paintSlots=x=>`<span class="mark-slots">${Array.from({length:x.slots},(_,i)=>{
-    const player=S.v.players[x.marks[i]];
+  const paintSlots=(x,v)=>`<span class="mark-slots">${x.road?'<i class="highway">公路</i>':Array.from({length:x.slots},(_,i)=>{
+    const player=v.players[x.marks[i]];
     if(!player)return F.art('slot-plus','open-slot');
     return `<i class="influence ink-${player.color}">${F.art('influence-'+pieceColor(player),'printed-cube')}<b>${player.seat+1}</b></i>`;
   }).join('')}</span>`;
   const compass=(color,label=true)=>F.art('compass-'+color,'compass',label?legend[color]+'事件':'');
   const blip=x=>x.resource?token(x.resource,x.amount):compass(x.color);
-  const scoreNow=(p)=>S.v.results?.find(x=>x.seat===p.seat)?.total??p.score;
+  const scoreNow=(p,v)=>S.review!=null&&v.results?F.desk.breakdown(v,S.review).find(r=>r.p.seat===p.seat).total:v.results?.find(x=>x.seat===p.seat)?.total??p.score;
+  function progress(v){
+    const key={start:0,bonus:0,company:0,draft:0,upgrade:1,prune:1,cover:1,action:2,collect:3,cleanup:4,end:4}[v.phase]??2;
+    return `<div class="phase-rail" aria-label="回合流程">${['入场','盖牌','行动','采集','收尾'].map((name,i)=>`<span class="${i===key?'now':i<key?'past':''}"><i></i>${name}${i===2&&key===2&&v.cycle?' '+v.cycle:''}</span>`).join('')}</div>`;
+  }
   function header(v=S.v){
     const p=v.players[v.seat];
     const elapsed=v.phase==='start'||v.phase==='bonus'?0:v.round;
     const phase=elapsed?`第 <b>${elapsed}</b><span> / ${v.rounds} 回合</span>`:'准备开局';
     const ledger=['cash','rock','ore','iron','pure','score'].map(k=>{
-      const value=k==='score'?scoreNow(p):p[k],label=v.results&&k==='score'?'总分':names[k];
+      const value=k==='score'?scoreNow(p,v):p[k],label=v.results&&k==='score'?'总分':names[k];
       return `<span class="stock-item" title="${label} ${value}">${mark(k)}<span><small>${label}</small><strong>${value}</strong></span></span>`;
     }).join('');
     return `<header class="gamebar"${S.replay?' inert':''}>
       ${ib('menu','对局菜单','open','pause')}
+      <div class="desk-brand">${F.logo}<small>${S.practice?'实操练习':v.enterprise?'企业扩展':'基础版'}</small></div>
       <div class="round-id"><strong>${phase}</strong><span>${esc(v.phaseLabel)}${v.cycle?` · 第 ${v.cycle} 轮`:''}</span></div>
+      ${progress(v)}
       ${btn('player',v.seat,ledger,'stock',false,'查看我的资源与区块控制')}
-      <div class="game-tools">${S.mode==='lan'?ib('lan','房间管理','manage'):btn('undo','',icon('load'),'square',!S.previous,'撤回上一步')}${ib('book','玩法指南','help')}${document.fullscreenEnabled?ib('expand','切换全屏','full'):''}</div>
+      <div class="game-tools">${S.practice?ib('load','重新练习','practiceRetry'):S.mode==='lan'?ib('lan','房间管理','manage'):btn('undo','',icon('load'),'square',!S.previous,'撤回上一步')}${ib('book','玩法指南','help')}${document.fullscreenEnabled?ib('expand','切换全屏','full'):''}</div>
     </header>`;
   }
   function roster(v=S.v){
-    return `<div class="map-meta"><div class="roster">${v.players.map(p=>{
-      const active=S.replay?F.playback.current().seats.includes(p.seat):p.seat===v.actor||(v.phase==='cover'&&!p.covered);
+    const count=v.players.filter(p=>v.phase==='draft'?p.drafted:p.covered).length;
+    return `<div class="map-meta"><div class="roster"><div class="roster-head"><strong>拓荒队</strong><span>${v.phase==='draft'?`${count} / ${v.players.length} 已选好`:v.phase==='cover'?`${count} / ${v.players.length} 已盖放`:v.players.length+' 人桌'}</span></div>${v.players.map(p=>{
+      const active=S.replay?F.playback.current().seats.includes(p.seat):p.seat===v.actor||(v.phase==='cover'&&!p.covered)||(v.phase==='draft'&&!p.drafted);
       const mine=p.seat===v.seat;
       const offline=S.mode==='lan'&&!p.bot&&S.room?.seats?.[p.seat]?.online===false;
-      return btn('player',p.seat,`<span class="r-id" style="--pc:${colors[p.color]}">${face(p.avatar)}${dot(p)}</span><span class="r-info"><b>${esc(p.name)}${mine?'<em>我</em>':''}</b><small>${offline?'离线':p.bot?levels[p.difficulty]+'电脑':p.seat===v.first?'先手':'玩家'}</small></span>${p.seat===v.first?mark('first'):''}<strong>${scoreNow(p)}<small> 分</small></strong>${p.covered?'<span class="tiny-back"></span>':''}`,'player-pill '+(active?'current ':'')+(mine?'mine':''),false,`${p.name} · ${scoreNow(p)} 分${p.seat===v.first?' · 先手':''}`);
+      const state=offline?'离线':v.phase==='end'?'已结算':v.phase==='draft'?(p.drafted?'已选好':'七选五'):v.phase==='cover'?(p.covered?'已盖放':'选牌中'):active?(mine?'轮到你':'行动中'):p.bot?levels[p.difficulty]+'电脑':'玩家';
+      const stash=['rock','ore','iron','cash','pure'].map(k=>`<span title="${names[k]} ${p[k]}">${mark(k)}<b>${p[k]}</b></span>`).join('');
+      return btn('player',p.seat,`<span class="r-id" style="--pc:${colors[p.color]}">${face(p.avatar)}${dot(p)}</span><span class="r-info"><b>${esc(p.name)}${mine?'<em>我</em>':''}</b><small>${state}${p.city?' · '+p.city:''}</small></span>${p.seat===v.first?mark('first'):''}${p.covered?'<span class="tiny-back"></span>':''}<strong>${scoreNow(p,v)}<small> 分</small></strong><span class="r-stock">${stash}</span>`,'player-pill '+(active?'current ':'')+(mine?'mine':''),false,`${p.name} · ${scoreNow(p,v)} 分${p.seat===v.first?' · 先手':''} · ${state}`);
     }).join('')}</div>${btn('sheet','status',icon('people')+'<span>区块控制</span>','meta-action',false,'区块控制与玩家')}</div>`;
   }
   function map(v=S.v,frame=null){
@@ -187,27 +217,43 @@
       const [x,y]=r.xy;
       const d=r.points.map(k=>{
         const [a,b]=find(v.points,k).xy;
-        const curve=v.players.length===4&&r.id==='R2'&&k==='G-01'?'Q96 4 ': 'L';
+        const curve=roadCurve(v,r,k,a,b);
         return `M${x} ${y}${curve}${a} ${b}`;
       }).join(' ');
-      return `<path class="${path.has(r.id)?'hot-path':focus===r.id||r.points.includes(focus)?'edge-path':''}" d="${d}"/>`;
+      return `<path data-road="${r.id}" class="${path.has(r.id)?'hot-path':focus===r.id||r.points.includes(focus)?'edge-path':r.road?'paved':''}" d="${d}"/>`;
     }).join('');
     const node=x=>{
       const pt=!x.points,hot=legal.has(x.id);
       const p=Number.isInteger(x.city)?v.players[x.city]:null;
       const cls=['pin',pt?'location':'lane',hot?'legal':'',highlighted.has(x.id)?'highlight':'',checked.has(x.id)?'checked':'',pt&&!x.open?'shut':'',p?'docked':'',x.marks.length?'claimed':'',targets.has(x.id)?'rp-target':''].join(' ');
       const title=[x.id,pt?x.resource?`${x.amount} ${names[x.resource]}`:legend[x.color]+'事件':'航道 '+x.points.join('、'),p?'城市 · '+p.name:'',x.marks.length?'影响力 · '+x.marks.map(i=>v.players[i].name).join('、'):'',!pt||x.open?'':`第 ${v.redFrom} 回合开放`].filter(Boolean).join('　');
-      const city=p?`<span class="town ink-${p.color}" style="--pc:${colors[p.color]}">${F.art('city-'+pieceColor(p),'printed-city')}${dot(p)}</span>`:'';
-      const body=pt?`<span class="pt-body">${blip(x)}<span class="pt-side"><b>${x.id}</b>${paintSlots(x)}</span></span>${city}`:`<b>${x.id}</b>${paintSlots(x)}`;
-      return `<button type="button" aria-label="${esc(title)}" title="${esc(title)}" data-do="pin" data-v="${x.id}" class="${cls}" style="left:${x.xy[0]}%;top:${x.xy[1]}%;--ac:${areaInk[x.area]}">${body}${checked.has(x.id)?`<i class="check-badge">${icon('tick')}</i>`:''}</button>`;
+      const city=p?`<span class="town ink-${p.color}" style="--pc:${colors[p.color]}">${F.art('city-'+pieceColor(p),'printed-city')}${crop('@city-pieces.png',460,444,[120,23,213,102],'model-city')}${dot(p)}</span>`:'';
+      const body=pt?`<span class="pt-body">${blip(x)}<span class="pt-side"><b>${x.id}</b>${paintSlots(x,v)}</span><span class="city-bay"></span></span>${city}`:`<b>${x.id}</b>${paintSlots(x,v)}`;
+      const label=title+(x.road?'　公路 · 免路费':'');
+      return `<button type="button" aria-label="${esc(label)}" title="${esc(label)}" data-do="pin" data-v="${x.id}" data-area="${x.area}" class="${cls}${x.road?' paved':''}" style="left:${x.xy[0]}%;top:${x.xy[1]}%;--ac:${areaInk[x.area]}">${body}${checked.has(x.id)?`<i class="check-badge">${icon('tick')}</i>`:''}</button>`;
     };
     return `<div class="map-window" id="map-window"><div id="atlas" class="atlas" style="--zoom:${frame?1:S.zoom}">
        <div class="terrain"></div><div class="wild-zone ${v.round>=v.redFrom?'open':''}"></div>
+       <svg class="zone-edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${v.players.length===4?'M-1 13 Q41 7 41 32 T39 64 Q36 81 -1 73':'M-1 -1 L34 -1 Q39 14 37 40 T27 78 L-1 73'}"/></svg>
        <div class="field">
        <svg class="roads" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g class="shadow-lines">${roads}</g><g class="lanes">${roads}</g></svg>
        ${v.routes.map(node).join('')}${v.points.map(node).join('')}${frame?F.playback.mapLayer(frame):''}
        </div>
-    </div></div><div class="zoomer">${ib('minus','缩小地图','zoom',-0.35)}${ib('plus','放大地图','zoom',.35)}</div><span class="zone-caption">${v.round<v.redFrom?'红区 · 第 '+v.redFrom+' 回合开放':'红区已开放'}</span>`;
+    </div></div><div class="zoomer">${ib('minus','缩小地图','zoom',-0.35)}${btn('zoom',-9,Math.round(S.zoom*100)+'%','zoom-level',false,'复位地图')}${ib('plus','放大地图','zoom',.35)}</div><span class="zone-caption">${v.round<v.redFrom?'红区 · 第 '+v.redFrom+' 回合开放':'红区已开放'}</span><div class="pin-note" id="pin-note" hidden></div>`;
+  }
+
+  // Bend the longer roads around their neighbouring sites. Coordinates refer to
+  // the junction, not the start of a separate edge between each pair of cities.
+  function roadCurve(v,r,id,a,b){
+    const [x,y]=r.xy;
+    const outer=v.players.length===4?{
+      'R2:G-01':'Q96 3 ', 'R2:B-01':'Q98 53 ', 'R7:G-03':'Q1 16 ', 'R7:C-03':'Q2 68 ',
+      'G1:G-03':'Q20 3 ','G1:G-02':'Q37 4 ', 'C2:C-02':'Q48 92 '
+    }:{'R2:A-01':'Q95 12 ','R2:B-01':'Q98 47 ','R7:F-03':'Q6 34 ','C2:C-02':'Q56 89 '};
+    const path=outer[r.id+':'+id];
+    if(path)return path;
+    const offset=Math.hypot(a-x,b-y)>10?.115:.06;
+    return `Q${((x+a)/2+(y-b)*offset).toFixed(2)} ${((y+b)/2+(a-x)*offset).toFixed(2)} `;
   }
 
 
@@ -223,32 +269,37 @@
     return `<span class="f-art"><span class="trial-art" style="background-position:${(idx%3)*50}% ${Math.floor(idx/3)*50}%"></span></span>`;
   }
   const cardTag=(f)=>`<span class="f-title ${f.color}"><b>${esc(f.name)}</b><strong>${f.points>0?'+':''}${f.points}</strong></span>`;
+  const offerCards=()=>[...new Map([...S.v.supply,...options().filter(o=>o.facility?.id).map(o=>o.facility)].map(f=>[f.id,f])).values()];
+  const pay=c=>cost(c)+(c?.credit?`<span class="cost-credit">异客抵 ${c.credit}</span>`:'');
   function library(){
     const v=S.v;
     const choosing=v.step==='prune'||options().some(o=>o.kind==='select'&&find(v.supply,o.card));
     const building=match('build').length>0;
     return titleBar(choosing?v.prompt:'设施供应',`牌堆余 ${v.deckCount} 张`)+
-      `<div class="sheet-scroll"><div class="supply-cards">${v.supply.map(f=>{
+      `<div class="sheet-scroll"><div class="supply-cards">${offerCards().map(f=>{
         const opts=options().filter(o=>o.card===f.id);
         const chosen=selected()?.card===f.id||S.inspected===f.id;
-        const display=opts.length?(choosing?'选中移除':opts.length>1?'选择支付方式':'可建设'):building?'条件不足':tint[f.color]+'设施';
+        const tag=opts[0]?.source==='stored'?'预留 · ':opts[0]?.source==='deck'?'牌堆 · ':'';
+        const display=tag+(opts.length?(choosing?'选中设施':opts.length>1?'选择支付方式':'可建设'):building?'条件不足':tint[f.color]+'设施');
         return btn(opts.length===1?'pick':'inspectCard',opts.length===1?opts[0].id:f.id,
           `${cardTag(f)}${facilityArt(f)}<span class="f-cost">${cost(f.cost)}${f.price!==null?`<span class="cash-price">或 ${cost({cash:f.price})}</span>`:''}</span>
-          <span class="f-text">${f.unique?'<b>唯一 </b>':''}${esc(f.detail)}</span><span class="f-tip">${!F.original[f.id.split('-')[0]]?'<small>试配</small>':''}${display}</span>`,
+          <span class="f-text">${f.unique?'<b>唯一 </b>':''}${esc(f.detail)}</span><span class="f-tip">${f.enterprise?'<small>企业</small>':!F.original[f.id.split('-')[0]]?'<small>试配</small>':''}${display}</span>`,
           `f-card ${chosen?'chosen':''} ${opts.length?'can-buy':''}`,false,`${f.name} · ${display}`);
       }).join('')}</div>${!v.supply.length?no('没有剩余设施。'):''}</div>`;
   }
   function roleCard(r,extra=''){
-    return `${roleArt(r.id)}<span class="ability"><strong>策略</strong><b>${r.strategyName}</b><span>${r.strategy}</span></span><span class="ability"><strong>计谋</strong><b>${r.tacticName}</b><span>${r.tactic}</span></span>${extra}`;
+    return `${roleArt(r.id)}<span class="ability"><strong>策略</strong><b>${esc(r.strategyName)}</b><span>${esc(r.strategy)}</span></span><span class="ability"><strong>计谋</strong><b>${esc(r.tacticName)}</b><span>${esc(r.tactic)}</span></span>${extra}`;
   }
   function hand(){
     const v=S.v,arming=match('cover').length>0,used=me().discard;
-    const list=v.hand.map(id=>{
+    const list=v.hand.map((id,index)=>{
       const r=role(id),o=match('cover').find(it=>it.card===id);
       const picked=!!o&&selected()?.card===id,cls=picked||S.inspected===id?' chosen':'';
       const foot=picked?icon('tick')+' 已选 · '+r.name:arming?'选择 '+r.name:r.name;
+      const pos=index-(v.hand.length-1)/2;
       return btn(o?'pick':'inspectCard',o?o.id:id,roleCard(r,`<span class="role-foot">${foot}</span>`),
-        'role-card'+cls,false,(arming?'选择 ':'查看 ')+r.name,arming?picked:undefined);
+        'role-card'+cls,false,(arming?'选择 ':'查看 ')+r.name,arming?picked:undefined)
+        .replace('<button ',`<button data-hand="${id}" style="--turn:${pos*5.5}deg;--dip:${pos*pos*2.3}%;" `);
     }).join('');
     const pile=(id,covered=false)=>{
       const canUse=covered&&match('reveal').length>0;
@@ -258,12 +309,12 @@
     };
     const title=arming?`第 ${v.round} 回合 · 选牌`:'我的角色牌';
     const note=arming?`手牌 ${v.hand.length} 张 · 暗选 1 张`:`手牌 ${v.hand.length} 张`;
-    return titleBar(title,note)+`<div class="sheet-scroll role-scroll">
+    return titleBar(title,note,btn('compare','',icon('cards')+(S.compare?'扇形手牌':'并排看牌'),'fan-button',false,'切换手牌排列',!!S.compare))+`<div class="sheet-scroll role-scroll">
       <div class="role-list" style="--count:${v.hand.length||1}">${list||no('手牌已用完。下次选牌前将收回所有弃牌。')}</div></div>
       <div class="hand-piles">
         <div><b>已盖放</b>${v.cover?pile(v.cover,true):'<small>无</small>'}</div>
         <div><b>弃牌区 ${used.length}</b>${used.map(id=>pile(id)).join('')||'<small>暂无弃牌</small>'}</div>
-      </div>`;
+      </div>${F.enterprise?.onTable(me())||''}<div class="hand-focus" id="hand-focus" hidden></div>`;
   }
   function reveal(){
     const r=role(S.v.cover);
@@ -285,7 +336,7 @@
       <h2>${esc(ev.name)}</h2>
       <div class="event-output">此处每次采集产出 ${cost({[ev.resource]:ev.amount})} ${esc(names[ev.resource])}</div>
       <div class="splitter"><span>选择一项即时奖励</span></div>
-      <div class="event-picks">${match('event').map(o=>btn('commit',o.id,`<b>${cost(o.reward)}</b><small>${esc(o.label)}</small>`,'reward '+(selected()?.id===o.id?'chosen':''))).join('')}</div>
+      <div class="event-picks">${match('event').map(o=>btn('commit',o.id,`<b>${o.payment?'支付 '+pay(o.payment):cost(o.reward)||'企业合作'}</b><small>${esc(o.label)}</small>`,'reward '+(selected()?.id===o.id?'chosen':''))).join('')}</div>
       <div class="event-back">${photo?btn('open','eventPhoto',icon('cards')+'查看原牌','text-btn show-print'):''}${btn('closeSheet','',icon('map')+'先看地图','text-btn')}</div>
     </div></div>`;
   }
@@ -317,9 +368,11 @@
         const acts=options().filter(o=>o.style===st.id);
         const owned=p.styles.includes(st.id);
         const note=owned?p.usedStyles.includes(st.id)?'本回合已使用':'已宣告':'尚未宣告';
-        const state=acts.length?acts[0].kind==='style'?'可以宣告':'可以发动':note;
+        const count=p.styleCounts?.[st.id]??(owned?1:0);
+        const verbs=[acts.some(o=>o.kind==='style')?'可以宣告':'',acts.some(o=>o.kind==='special')?'可以发动':''].filter(Boolean);
+        const state=(verbs.join(' / ')||note)+(count?' ×'+count:'');
         return btn(acts.length===1?'pick':'inspectCard',acts.length===1?acts[0].id:st.id,
-          `<span class="style-cap"><b>${st.name}</b><strong>+${st.points}</strong></span>
+          `<span class="style-cap"><b>${st.name}${st.enterprise?'<small class="e-stamp">企</small>':''}</b><strong>+${st.points}</strong></span>
           <span class="patt-row"><span class="diagram" style="--pw:${st.pattern[0].length};--ph:${st.pattern.length}">${F.art(st.id,'printed-pattern',st.name+'的原版样式')||pattern(st.pattern)}</span><small>${st.special?'特殊行动':'宣告奖励'}<b>${state}</b></small></span>
           <span class="style-detail">${st.detail}</span>`,'style-card '+(acts.length?'can-buy ':'')+(selected()?.style===st.id||S.inspected===st.id?'chosen':''),false,st.name+' · '+state);
       }).join('')}</div><p class="pattern-note">双色格任选一色，多彩设施可代替任意颜色。选中样式后查看可用组合。</p></div>`;
@@ -344,13 +397,13 @@
   }
   function status(){
     const v=S.v,p=v.players[S.inspect]||me();
-    return titleBar('玩家与区块','城市计 2，影响力标记计 1')+`<div class="sheet-scroll"><div class="stats-roster">${v.players.map(q=>btn('boardFor',q.seat,`${face(q.avatar)}<span class="status-name">${dot(q)}<b>${esc(q.name)}</b><small>${q.city||'未停靠'} · 剩余标记 ${q.markers}</small></span><span class="status-cash">${cost(q,true)}</span>${icon('next')}`,'status-row')).join('')}</div>
+    return titleBar('玩家与区块','城市计 2，影响力标记计 1')+`<div class="sheet-scroll"><div class="stats-roster">${v.players.map(q=>btn('boardFor',q.seat,`${face(q.avatar)}<span class="status-name">${dot(q)}<b>${esc(q.name)}</b><small>${q.bot?levels[q.difficulty]+'电脑 · ':''}${q.city||'未停靠'} · 标记 ${q.markers}</small></span><span class="status-cash">${cost(q,true)}</span>${icon('next')}`,'status-row')).join('')}</div>
       ${projection(v)}
       <h3 class="mini-head">区块控制　<small>唯一领先者获得区块分</small></h3>
       <div class="area-table"><table><thead><tr><th>玩家</th>${v.areas.map(a=>`<th style="--ac:${areaInk[a.id]}">${a.id} <small>${a.points}分</small></th>`).join('')}</tr></thead><tbody>
       ${v.players.map(q=>`<tr><td>${dot(q)} ${esc(q.name)}</td>${v.areas.map(a=>`<td class="${a.winner===q.seat?'lead':''}">${a.totals[q.seat]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <h3 class="mini-head">角色牌　<small>未翻开的牌只对本人可见</small></h3>
-      <div class="pile-stats">${v.players.map(x=>`<div class="discard-info ${x===p?'focused':''}">${dot(x)} <b>${esc(x.name)}</b>　手牌 ${x.handCount} 张 ${x.covered?'<span class="tiny-back"></span> 已盖放':''}　弃牌 ${x.discard.map(k=>role(k).name).join('、')||'无'}</div>`).join('')}</div>
+      <div class="pile-stats">${v.players.map(x=>`<div class="discard-info ${x===p?'focused':''}">${dot(x)} <b>${esc(x.name)}</b>　手牌 ${x.handCount} 张 ${x.covered?'<span class="tiny-back"></span> 已盖放':''}　弃牌 ${x.discard.map(k=>role(k).name).join('、')||'无'}${F.enterprise?.onTable(x)||''}</div>`).join('')}</div>
       </div>`;
   }
   function tieBreak(v){
@@ -372,27 +425,28 @@
       <div class="winner">${F.art('phase-score','end-seal')}<h2>${esc(headline)}</h2></div>
       ${scoreTable(v,v.results)}
       ${tieBreak(v)}
-      <div class="after-game">${btn('sheet','status','查看区块','plain')}${S.mode==='solo'?btn('solo','','再来一局','gold'):btn('manage','','房间管理','gold')}</div>
+      <div class="after-game">${F.desk?btn('reviewArea',0,icon('map')+'逐区计分','plain'):''}${btn('sheet','status','查看区块','plain')}${S.mode==='solo'?btn('solo','','再来一局','gold'):btn('manage','','房间管理','gold')}</div>
     </div></div>`;
   }
   const replayButton=()=>S.lastReplay?.length?btn('replayLast','',icon('play')+'回看','text-btn replay-again',false,'回看对手行动'):'';
   function logs(){
-    return titleBar('行动记录','由新到旧',replayButton())+`<div class="sheet-scroll"><ol class="timeline">${S.v.log.slice().reverse().map(x=>`<li>${esc(x)}</li>`).join('')||no('本局刚刚开始。')}</ol></div>`;
+    return titleBar('行动记录','由新到旧',replayButton())+`<div class="sheet-scroll"><ol class="timeline">${S.v.log.map((x,i)=>{const p=S.v.players[S.v.logSeats?.[i]];return `<li>${p?dot(p)+' ':''}${esc(x)}</li>`}).reverse().join('')||no('本局刚刚开始。')}</ol></div>`;
   }
   function sheet(){
     const render={hand,supply:library,styles,city,event:eventPanel,status,reveal,log:logs,results}[S.sheet];
-    return render?`<div class="board-sheet sheet-${S.sheet}">${render()}</div>`:'';
+    const body=render?render():F.enterprise?.sheet(titleBar);
+    return body?`<div class="board-sheet sheet-${S.sheet}${S.compare?' compare':''}">${body}</div>`:'';
   }
 
 
   function inspect(){
     const v=S.v,id=S.inspected;
-    const f=[...v.supply,...(v.players[S.inspect]||me()).grid].find(x=>x&&x.id===id);
+    const f=[...offerCards(),...(v.players[S.inspect]||me()).grid].find(x=>x&&x.id===id);
     const r=role(id),st=find(v.styles,id);
     const data=f||r||st;
     if(!data)return '';
     const opts=options().filter(o=>o.card===id||o.style===id);
-    const built=f&&!(find(v.supply,id));
+    const built=f&&!find(offerCards(),id);
     const text=r?`策略 · ${r.strategy}　计谋 · ${r.tactic}`:data.detail;
     return `<div class="choice-box inspection"><div class="small-head"><b>${esc(data.name)}</b>${ib('close','关闭详情','cancelPick')}</div>
       ${f?`<p>${tint[f.color]}设施 · ${f.points} 分　${built?f.used?'已参与样式':'已建成':cost(f.cost)}</p>`:''}
@@ -403,7 +457,7 @@
   function list(items,compact=false){
     return `<div class="opt-list ${compact?'compact-opts':''}">${items.map(o=>{
       const instant=['back','skip','end','confirm','event','collect'].includes(o.kind);
-      const label=o.kind==='build'?`<span class="buy-summary">${esc(find(S.v.supply,o.card)?.name||'建设')}${cost(o.payment)}</span>`:esc(o.label);
+      const label=o.kind==='build'?`<span class="buy-summary">${esc(o.facility?.name||find(S.v.supply,o.card)?.name||'建设')}${pay(o.payment)}</span>`:esc(o.label);
       return btn(instant?'commit':'pick',o.id,`<span>${label}</span>${!compact&&!instant&&o.kind!=='build'?`<small>${esc(o.detail)}</small>`:''}`,'option '+(o.kind==='confirm'||o.kind==='end'?'gold':'plain'));
     }).join('')}</div>`;
   }
@@ -424,17 +478,19 @@
   function preview(o){
     const hint=hinted(),v=S.v;
     const r=role(o.card);
-    const feedback=o.reward?cost(o.reward):o.payment?cost(o.payment):o.cost?cost({cash:o.cost}):'';
+    const gain=o.reward&&!o.reward.effect?cost(o.reward):'';
+    const payment=o.payment?pay(o.payment):o.cost?cost({cash:o.cost}):'';
     const title=labelOf(o);
-    const committed={cover:'确认盖放',prune:'移除并补牌',start:'确认停靠',build:'支付并建设',place:'安放设施',style:'宣告样式',reveal:'发动角色',explore:'出发探索',deploy:'部署影响力',move:'移动城市',shift:'确认调度',end:'结束本轮',event:'领取奖励',confirm:'确认',collect:o.selected?'取消勾选':'选中地点'};
+    const committed={cover:'确认盖放',prune:'移除并补牌',start:'确认停靠',build:'支付并建设',place:'安放设施',style:'宣告样式',reveal:'发动角色',explore:'出发探索',deploy:'部署影响力',move:'移动城市',shift:'确认调度',end:'结束本轮',event:o.reward?.effect?'确认事件':'领取奖励',draft:o.selected?'取消移出':'选为移出',company:o.selected?'取消选择':'选择合作',confirm:'确认',collect:o.selected?'取消勾选':'选中地点'};
     return `<div class="choice-box chosen-option">
       <div class="small-head"><b>${hint?icon('hint')+'电脑建议':'确认行动'}</b>${ib('close','取消选择','cancelPick')}</div>
       <h3>${esc(title)}</h3>
-      ${r&&o.kind==='cover'?`<div class="cover-review">${roleArt(r.id)}</div>`:''}
-      ${feedback?`<div class="cost-line">${o.reward?'获得':'支付'} ${feedback}</div>`:''}
+      ${r&&['cover','draft','select'].includes(o.kind)?`<div class="cover-review">${roleArt(r.id)}</div>`:''}
+      ${payment?`<div class="cost-line">支付 ${payment}</div>`:''}
+      ${gain?`<div class="cost-line">获得 ${gain}</div>`:''}
       ${o.kind==='place'&&v.building?`<p>${esc(v.building.detail)}</p>`:''}
       ${o.cells?`<div class="shape-preview" title="高亮格子将用于此样式">${me().grid.map((f,i)=>`<span class="${o.cells.includes(i)?'include':''} ${f?.color||'vacant'}">${i+1}</span>`).join('')}</div>`:''}
-      <p>${esc(o.detail)}</p>
+      ${r&&o.kind==='cover'?`<div class="ability-review"><b>策略　${esc(r.strategyName)}</b><p>${esc(r.strategy)}</p><b>计谋　${esc(r.tacticName)}</b><p>${esc(r.tactic)}</p></div>`:`<p>${esc(o.detail)}</p>`}
       ${o.kind==='cover'?'<small>确认后只有你能看见。两轮行动中都可以翻开，也可以保留到收尾。</small>':''}
       </div>
       <div class="commit-row">${btn('cancelPick','','重选','plain')}${btn('commit',o.id,(committed[o.kind]||'确认选择')+icon('tick'),'gold')}</div>`;
@@ -465,7 +521,8 @@
     const c=S.v.collection;
     if(!c)return list(options());
     const targets=match('collect'),ok=match('confirm')[0];
-    return `<div class="collect"><div class="cost-line">产出 ${cost(c.gain)||'无'}</div><div class="cost-line">路费 ${mark('cash')} <b>${c.cost}</b></div>
+    return `<div class="collect"><div class="cost-line">产出 ${cost(c.gain)||'无'}</div><div class="cost-line">路费 ${mark('cash')} <b>${c.cost}</b>　可用 ${c.budget??me().cash}</div>
+      ${c.budget<me().cash?`<p>本阶段已收 ${me().cash-c.budget} 金券，采集结束后可用。</p>`:''}
       <div class="collect-list">${targets.map(o=>btn('commit',o.id,`<i>${o.selected?icon('tick'):''}</i><b>${o.target}</b><span>${esc(o.detail)}</span>`,'collect-item '+(o.selected?'chosen':''))).join('')||no('当前没有可采集的资源点。')}</div>
       ${btn('commit',ok?.id,ok?ok.label:'请减少采集点','gold',!ok)}</div>`;
   }
@@ -482,6 +539,8 @@
       return `<div class="waiting">${p?face(p.avatar):icon('people')}<p>${reserved?'当前座位由电脑代管。':'你可以查看地图、设施和行动记录。'}</p>${S.mode==='lan'?btn('manage','',icon('lan')+'房间管理','plain'):''}</div>`;
     }
     if(v.step==='collect')return collect();
+    const special=v.enterprise?F.enterprise?.choices(v,list):null;
+    if(special)return special;
     if(isMain()&&!S.group)return quickControl();
     if(S.group&&isMain()){
       const opts=match(S.group);
@@ -492,7 +551,8 @@
     if(automatic&&S.sheet!==automatic)return `<div class="end-turn">${btn('showDecision','',v.prompt+icon('next'),'gold')}</div>${list(others,true)}`;
     if(v.step==='event')return `<div class="event-tip">${blip(v.event)}<span>选择事件卡上的奖励后立即生效。</span></div>`;
     if(v.step==='place')return `<div class="move-help">${mark('build')}选一个空格放置新设施。</div>${btn('sheet','styles','查看样式布局','plain')}`;
-    if(v.step==='cover')return `<div class="cover-notice"><img src="assets/back.png" alt="角色牌背"><span>从 ${v.hand.length} 张手牌中选 1 张<br><small>${v.round===1?'基础版每人起手都是这 5 张，可选同一角色。':'每人从自己的手牌中选择，弃牌暂时不能选。'}</small></span></div>
+    if(v.step==='cover'&&S.practice)return '';
+    if(v.step==='cover')return `<div class="cover-notice"><img src="assets/back.png" alt="角色牌背"><span>从 ${v.hand.length} 张手牌中选 1 张<br><small>${v.round===1&&!v.enterprise?'基础版每人起手都是这 5 张，可选同一角色。':'每人从自己的手牌中选择，弃牌暂时不能选。'}</small></span></div>
       <p class="hand-help">点选角色，再点「确认盖放」。翻开并用完的牌进入弃牌区。手牌用空，下次选牌前自动收回。</p>`;
     if(automatic==='supply')return `<div class="move-help">${mark('build')}${match('build').length?'在供应区选择可建设的设施。':'点击选择一张供应牌。'}</div>${list(others,true)}`;
     if(options().some(x=>x.target))return mapControls(options());
@@ -530,6 +590,7 @@
   }
   function consolePanel(){
     const v=S.v;
+    if(S.review!=null&&v.results)return F.desk.review(v);
     const showHint=S.mode==='solo'&&v.options.length;
     const active=S.group&&mapActions.includes(S.group);
     const title=active?'选择'+short[S.group]+'目标':v.step==='cover'&&v.options.length?'选择本回合的角色牌':v.prompt;
@@ -539,8 +600,9 @@
       <div class="console-head"><div class="prompt"><small>${v.phase==='end'?'对局结束':v.options.length?'你的行动':'等待操作'}</small><h2>${esc(title)}</h2></div>
       ${showHint?btn('hint','',icon('hint')+'提示','hint',false,'查看电脑建议'):''}</div>
       <div class="console-scroll">
-        ${S.pick||S.mapId||S.inspected||S.more?'':teachingTip(v,hint)||`<p class="brief">${esc(hint)}</p>`}
-        ${choices()}
+        ${F.practice?.panel()||''}
+        ${S.practice||S.pick||S.mapId||S.inspected||S.more?'':teachingTip(v,hint)||`<p class="brief">${esc(hint)}</p>`}
+        ${S.practice?.done?'':choices()}
       </div>
       <div class="console-tail">
         ${S.moves?.length&&!v.results?btn('sheet','log',`<b>对手行动 <small>共 ${S.moves.length} 条 ${icon('next')}</small></b>${S.moves.slice(-2).map(m=>`<span>${dot(v.players[m.seat])}<span>${esc(m.title)}</span></span>`).join('')}`,'latest',false,'查看行动记录'):last?btn('sheet','log',icon('log')+`<span>${esc(last)}</span>`,'mini-log',false,'查看行动记录'):''}
@@ -550,11 +612,15 @@
   }
   function dock(){
     const v=S.v,p=me();
-    const help={map:v.points.filter(x=>x.resource).length+'/'+v.points.length+' 已探索',hand:v.cover?'已盖放 · '+role(v.cover).name:`剩余 ${v.hand.length} 张`,supply:v.supply.length+' 张可见',city:p.grid.filter(Boolean).length+' / 12 格',styles:p.styles.length+' / 6 已完成'};
-    return `<nav class="board-dock">${['map','hand','supply','city','styles'].map(k=>{
+    const help={map:v.points.filter(x=>x.resource).length+'/'+v.points.length+' 已探索',hand:v.cover?'已盖放 · '+role(v.cover).name:`手牌 ${v.hand.length} · 弃牌 ${p.discard.length}`,supply:v.supply.length+' 张可见',city:p.grid.filter(Boolean).length+' / 12 格',styles:p.styles.length+' / 6 已完成'};
+    const co=v.enterprise?.companies;
+    if(co)help.partners=co.length?`${co.length} 家 · 公路余 ${v.enterprise.roads}`:'选择初始合作';
+    return `<nav class="board-dock">${['map','hand','supply','city','styles',...(co?['partners']:[])].map(k=>{
       const [key,title]=tabs[k],selected=S.sheet===k||(!S.sheet&&k==='map')||(S.sheet==='reveal'&&k==='hand');
-      const art=k==='hand'?'<img class="hand-back" src="assets/back.png" alt="">':k==='styles'?mark('style'):k==='city'?mark('build'):icon(key);
-      return btn('sheet',k,`${art}<span><b>${title}</b><small>${help[k]}</small></span>${nextSheet(v)===k&&!selected?'<i></i>':''}`,'dock-tab '+(selected?'on':''),false,title);
+      const art=k==='hand'?'<img class="hand-back" src="assets/back.png" alt="">':k==='styles'?mark('style'):k==='city'?mark('build'):k==='partners'&&co.length?F.enterprise.brand(co[0].id):icon(key);
+      const print=k==='hand'?`<i class="ribbon-mini">${[v.cover,...v.hand].filter(Boolean).slice(0,3).map(roleArt).join('')}</i>`:
+        k==='city'?F.art('city-'+pieceColor(p),'mini-town ink-'+p.color):k==='supply'?`<i class="ribbon-mini">${v.supply.slice(0,3).map(facilityArt).join('')}</i>`:'';
+      return btn('sheet',k,`${art}${print}<span class="dock-label"><b>${title}</b><small>${help[k]}</small></span>${nextSheet(v)===k&&!selected?'<i class="needed"></i>':''}`,'dock-tab '+(selected?'on':''),false,title);
     }).join('')}</nav>`;
   }
   F.pages.game=()=>{
@@ -566,7 +632,7 @@
         ${F.playback.panel(facilityArt)}</section>`;
     }
     const v=S.v;
-    return `<section class="play ${v.players.length===4?'four':'three'} ${S.pick?'choosing':''}">
+    return `<section class="play ${v.players.length===4?'four':'three'} ${S.pick?'choosing':''} ${S.review!=null&&v.areas[S.review]?'tallying':''} ${v.enterprise?'enterprise':''}">
       ${header()}
       <div class="tablezone">${roster()}<div class="mapframe">${map()}${sheet()}</div>${dock()}</div>
       ${consolePanel()}</section>`;
@@ -589,6 +655,8 @@
   document.addEventListener('pointercancel',()=>{drag=null});
   F.afterRender=()=>{
     if(S.screen!=='game')return;
+    F.desk?.after();
+    if(S.practice&&!S.replay)F.practice?.highlight();
     const w=$('map-window'),a=$('atlas'),pan=S.pan||{x:0,y:0};
     if(!w||!a)return;
     if(S.replay){F.playback.animate(w,a);return}

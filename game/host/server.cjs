@@ -137,6 +137,7 @@ function stop(server) {
 }
 
 async function start(options = {}) {
+  const ipc = options.ipc === true;
   const root = fs.realpathSync(options.root || path.join(__dirname, ".."));
   const core = options.core || require(path.join(root, "core", "engine.js"));
   const files = loadFiles(root);
@@ -146,6 +147,10 @@ async function start(options = {}) {
   const storage = openStorage(options.dataDir, fallback);
   const preferredPort = options.rememberPort ? storage.preferredPort() : 0;
   if (preferredPort) port = preferredPort;
+  // An IPC host reports a candidate, never a pre-bound socket. Reuse the same
+  // origin on resume so guest credentials stay available in browser storage.
+  if (ipc && !port) port = DEFAULT_PORT;
+  let portRecorded = !!preferredPort;
   const onError = options.onError || (e => console.error("主机错误", e.message));
   const makeHost = saved => create({
     core, saved, onError, seed: () => crypto.randomBytes(4).readUInt32LE(0),
@@ -167,20 +172,23 @@ async function start(options = {}) {
   }
 
   async function openLan() {
-    // loopbackLAN is available only through the programmatic test API. It never
-    // exposes a LAN interface or broadcasts packets beyond this computer.
+    // Test hosts and launcher smoke tests can never reach a real LAN interface.
     const addresses = simulated ? ["127.0.0.2"] : discovery.interfaces().map(a => a.address);
+    let occupied = false;
     for (const ip of addresses) {
       if (lan.has(ip)) continue;
       const server = makeServer(ip, false);
       try {
         await listen(server, ip, port);
         lan.set(ip, server);
-      } catch {
+      } catch (e) {
+        if (e.code === "EADDRINUSE") occupied = true;
         // One unreachable / virtual interface must not block another usable NIC.
         await stop(server);
       }
     }
+    if (!lan.size && ipc && occupied)
+      throw new Error("局域网端口 " + port + " 正在使用，请关闭占用该端口的程序后重试");
     if (!lan.size) throw new Error("未找到可用的局域网 IPv4 地址。请连接同一路由器或先关闭局域网开关");
     if (!simulated && !udp && host.advertise()) {
       try { udp = await discovery.advertise(() => host.advertise(), port); }
@@ -224,6 +232,10 @@ async function start(options = {}) {
         onError(e);
         return failure("SAVE", "进度写入失败，本次操作未生效，请检查存储空间与目录权限");
       }
+      if (ipc && opening && options.rememberPort && !portRecorded) {
+        storage.rememberPort(port);
+        portRecorded = true;
+      }
       if (wasOpen && !host.isOpen()) await closeLan();
       if (udp && !host.advertise()) {
         udp.close();
@@ -237,6 +249,25 @@ async function start(options = {}) {
       if (storage.warning()) result.warning = storage.warning();
     }
     return result;
+  }
+  async function scan() {
+    if (closing || shuttingDown) return failure("CLOSED", "主机正在退出");
+    const rooms = simulated ? [] : await discovery.discover({exclude: host.advertise()?.id});
+    return {ok: true, rooms};
+  }
+  // Only returned to an in-process IPC caller. HTTP guest requests never
+  // select their own local flag, even if they supply one in the JSON body.
+  async function localRequest(message) {
+    if (!message || typeof message !== "object" || Array.isArray(message))
+      return failure("BAD_REQUEST", "无效的 JSON 请求");
+    try {
+      if (Buffer.byteLength(JSON.stringify(message)) > MAX_BODY)
+        return failure("BAD_REQUEST", "请求数据过大");
+    } catch {
+      return failure("BAD_REQUEST", "无效的 JSON 请求");
+    }
+    // Keep a temporary scan in the same queue so close() drains it as well.
+    return serialized(() => message.op === "discover" ? scan() : dispatch(message, true));
   }
   async function request(req, res, ip, local) {
     setHeaders(res);
@@ -278,8 +309,7 @@ async function start(options = {}) {
     catch (e) { return json(res, failure("BAD_REQUEST", "无效的 JSON 请求"), e instanceof RangeError ? 413 : 400); }
     if (message.op === "discover") {
       if (!local) return json(res, failure("FORBIDDEN", "只能从本机搜索房间"));
-      const rooms = simulated ? [] : await discovery.discover({exclude: host.advertise()?.id});
-      return json(res, {ok: true, rooms});
+      return json(res, await scan());
     }
     const result = await serialized(() => dispatch(message, local));
     // The installed desktop page sends hello after rendering the main menu.
@@ -321,18 +351,19 @@ async function start(options = {}) {
     server.setTimeout(20000, socket => socket.destroy());
     return server;
   }
-  const localServer = makeServer("127.0.0.1", true);
+  const localServer = ipc ? null : makeServer("127.0.0.1", true);
   function close() {
     if (!closing) closing = (async () => {
       try {
         await tail;
-        await Promise.all([closeLan(), stop(localServer)]);
+        await Promise.all([closeLan(), localServer && stop(localServer)]);
       } finally {
         storage.release();
       }
     })();
     return closing;
   }
+  if (ipc) return {url: null, port, close, request: localRequest, portable: storage.portable, preferredPort};
   try {
     for (let attempt = 0; ; attempt++) {
       try {

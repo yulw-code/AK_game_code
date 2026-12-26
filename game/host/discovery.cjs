@@ -50,6 +50,7 @@ function parseRoom(buffer, address, isAllowed = privateIP) {
   // Never accept links, hosts or credentials from an incoming packet.
   return {
     id: data.id, name: data.name, size: data.size, free: data.free, phase: data.phase,
+    ...(data.enterprise===true?{enterprise:true}:{}),
     open: true, version: 1, rev: Number.isSafeInteger(data.rev) ? data.rev : 0,
     round: Number.isInteger(data.round) && data.round >= 0 && data.round <= 8 ? data.round : 0,
     url: "http://" + address + ":" + data.port + "/"

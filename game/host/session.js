@@ -71,6 +71,7 @@
     const {id, name, seats, game, rev} = room;
     return {
       id, name, rev, version: VERSION, size: seats.length,
+      ...(room.enterprise?{enterprise:true}:{}),
       free: game ? 0 : seats.filter(s => s.kind === "open").length,
       phase: !game ? "lobby" : game.phase === "end" ? "end" : "playing",
       round: game ? game.round : 0, open: live && room.open
@@ -85,7 +86,9 @@
     checkSave(Array.isArray(r.seats) && r.seats.length >= 2 && r.seats.length <= 4
       && typeof r.id === "string" && /^[a-f0-9]{16}$/.test(r.id)
       && typeof r.name === "string" && r.name.length <= 64
-      && Number.isSafeInteger(r.rev) && r.rev > 0 && typeof r.open === "boolean");
+      && Number.isSafeInteger(r.rev) && r.rev > 0 && typeof r.open === "boolean"
+      && (r.enterprise===undefined||typeof r.enterprise==="boolean"));
+    if(r.game)checkSave(!!r.game.enterprise===!!r.enterprise);
     const tokens = new Set();
     const colors = new Set();
     const validName = (name, length) => {
@@ -182,6 +185,7 @@
     function boot(req) {
       const {size} = req;
       valid(inRange(size, 4) && size >= 2, "游戏人数应为 2 至 4 人");
+      valid(req.enterprise===undefined||typeof req.enterprise==="boolean","请选择有效的玩法");
       valid(req.open === undefined || typeof req.open === "boolean");
       const levels = req.levels === undefined ? Array(size - 1).fill("open") : req.levels;
       valid(Array.isArray(levels) && levels.length === size - 1, "席位数量与游戏人数不符");
@@ -189,7 +193,8 @@
       const name = nameOf(req.name || host.name + "的房间", 32);
       const seats = [host];
       for (let i = 1; i < size; i++) seats.push(slot(seats, i, levels[i - 1]));
-      return {id: secureToken().slice(0, 16), name, seats, game: null, rev: 1, open: req.open === true};
+      return {id: secureToken().slice(0, 16), name, seats, game: null, rev: 1, open: req.open === true,
+        ...(req.enterprise?{enterprise:true}:{})};
     }
     function assignBot(r, index, level) {
       const seat = r.seats[index], p = r.game.players[index];
@@ -233,7 +238,7 @@
           check(!r.game, "PHASE", "对局已经开始");
           check(r.seats.every(s => s.kind !== "open"), "OPEN_SEAT", "还有空位，请等待玩家或添加电脑");
           check(r.seats.every((s, n) => s.ready && online(n, s)), "NOT_READY", "请等待所有玩家上线并准备");
-          r.game = core.create({players: r.seats.map(publicPlayer), seed: config.seed() >>> 0});
+          r.game = core.create({players: r.seats.map(publicPlayer), seed: config.seed() >>> 0,enterprise:!!r.enterprise});
           r.game = core.advanceBots(r.game);
           // From this point only the original players' tokens may enter.
           r.seats.forEach(s => { s.ticket = null; });
@@ -248,9 +253,9 @@
           // choices don't invalidate options in this window. Changes to room
           // membership, a restart or a different phase always reset the window.
           if (req.rev !== r.rev) {
-            const simultaneous = r.game.phase === "cover" && req.rev >= r.coverRev &&
+            const simultaneous = ["cover","draft"].includes(r.game.phase) && req.rev >= r.coverRev &&
               req.rev < r.rev && core.view(r.game, i).options.some(o =>
-                o.kind === "cover" && o.id === req.action.id);
+                (r.game.phase==="draft"?(o.kind==="draft"||o.kind==="confirm"):o.kind==="cover") && o.id === req.action.id);
             check(simultaneous, "STALE", "局面已更新，请刷新后重试");
           }
           try {
@@ -299,7 +304,7 @@
         valid(typeof req.id === "string" && /^[A-Za-z0-9_.:-]{1,100}$/.test(req.id), "无效请求编号");
       if (req.op === "create") {
         check(local, "FORBIDDEN", "请在自己的设备创建房间");
-        valid(Object.keys(req).every(k => ["op","id","profile","name","size","open","levels"].includes(k)),
+        valid(Object.keys(req).every(k => ["op","id","profile","name","size","open","levels","enterprise"].includes(k)),
           "请在局域网大厅创建新房间");
         if (current && !current.game && req.id && current.seats[0].ticket === req.id) return reply(true, links, 0);
         check(!current, "BUSY", "本机已有房间，请先返回或挂起");
@@ -320,7 +325,7 @@
           check(suspended, "NO_SAVE", "没有可恢复的存档");
           check(!req.open || canReconnect(suspended), "PHASE", "此存档没有可以重连的原玩家");
           current = {...suspended, open: req.open === true, rev: suspended.rev + 1};
-          if (current.game && current.game.phase === "cover") current.coverRev = current.rev;
+          if (current.game && ["cover","draft"].includes(current.game.phase)) current.coverRev = current.rev;
           suspended = null;
           lastSeen.fill(0);
           revision++;
@@ -374,8 +379,8 @@
       const next = copy(current);
       mutate(next, i, req, local);
       next.rev++;
-      if (next.game && next.game.phase === "cover") {
-        const sameWindow = req.op === "act" && current.game && current.game.phase === "cover"
+      if (next.game && ["cover","draft"].includes(next.game.phase)) {
+        const sameWindow = req.op === "act" && current.game && current.game.phase === next.game.phase
           && current.game.round === next.game.round;
         next.coverRev = sameWindow ? (current.coverRev || current.rev) : next.rev;
       } else {
