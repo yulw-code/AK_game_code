@@ -37,6 +37,7 @@
     play:'M6 3v18l15-9z', next:'M3 12h17m-6-6 6 6-6 6',back:'M21 12H4l6-6m-6 6 6 6',
     close:'M5 5l14 14M19 5 5 19', menu:'M3 5h18M3 12h18M3 19h18',
     tick:'m3 12 6 6L21 5', expand:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5',
+    lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
     down:'m5 9 7 7 7-7',plus:'M12 4v16M4 12h16',minus:'M4 12h16',
     edit:'m3 16 13-13 5 5-13 13H3zm11-11 5 5M12 21h9',
     lan:'M8 3h8v5H8zM2 16h8v5H2zm12 0h8v5h-8zM12 8v4m-6 4v-4h12v4',

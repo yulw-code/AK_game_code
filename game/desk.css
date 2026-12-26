@@ -137,9 +137,6 @@
 @media(max-height:500px) and (orientation:landscape){
   .setup .setup-card{width:calc(100vw - var(--ls) - var(--rs) - 190px)}
   .setup .setup-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(213px,1.26fr);gap:.53em 1.1em;font-size:13px;padding:1.03em 1.1em}
-  .setup .edition-picker{display:grid;grid-template-columns:1fr;gap:.39em;grid-column:1;margin:0}
-  .setup .edition-card{padding:.36em .71em}
-  .setup .edition-card>span:not(.sprite){display:flex;flex-wrap:wrap;align-items:baseline;gap:.27em .7em}
   .setup .setup-body .size-row{flex-wrap:wrap;gap:4px}
   .setup .setup-body .size-row .tabs button{min-height:29px;padding:.28em .54em}
   .setup .seats{grid-column:2;grid-row:1/4}
@@ -159,8 +156,7 @@
   .setup .home-tools .profile-btn{width:126px;gap:.42em}
   .setup .home-tools .profile-btn .icon{display:none}
   .setup .setup-body{column-gap:7px;padding:.55em}
-  .setup .edition-card{padding:.32em .55em;font-size:12px}
-  .setup .edition-card small,.setup .seat .player-dot{display:none}
+  .setup .seat .player-dot{display:none}
   .setup .seat{gap:.32em}
 }
 .pin-note.low{top:auto;bottom:6px}

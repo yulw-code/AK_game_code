@@ -429,8 +429,6 @@
   .ln-creation .ln-config-seat .ln-tabs{flex:1;max-width:315px}
   .ln-creation .ln-config-seat .ln-tabs button{min-width:0;padding-inline:6px}
   .ln-creation .ln-approach{display:none}
-  .ln-creation .ln-content .ln-edition{margin:0;gap:7px}
-  .ln-creation .ln-edition button{padding-inline:6px}
   .ln-creation .ln-privacy{padding-top:6px;gap:6px}
   .ln-creation .ln-switch{padding-inline:0}
   .ln-creation .ln-content>.ln-warn,.ln-creation .ln-actions{grid-column:1/-1;margin:0}

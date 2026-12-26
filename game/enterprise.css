@@ -1,18 +1,4 @@
-.edition-picker{display:grid;grid-template-columns:1fr 1fr;gap:.62em;margin-bottom:1.1em}
-.edition-card{display:flex;align-items:center;justify-content:flex-start;gap:.51em;padding:.86em .66em;background:#fffefa75;border:1px solid #ac895974;text-align:left;border-radius:3px;position:relative}
-.edition-card>span:not(.sprite){display:grid;gap:.26em}
-.edition-card b{font-size:1.04em}
-.edition-card small{white-space:nowrap;font-size:.75em;color:#68543b}
-.edition-card[aria-pressed=true]{background:linear-gradient(112deg,#4a3427,#2e231d);color:#fff1d4;border-color:#57432a;box-shadow:inset 3px 0 #edb549,0 2px 5px #26180a40}
-.edition-card[aria-pressed=true] small,.edition-card .icon{color:#ffd384}
-.edition-card .icon{position:absolute;right:.4em;top:.4em;width:.91em;height:.91em}
-.edition-mark,.firm-logo{width:2.36em;height:2.36em;flex:none;border-radius:2px}
-.edition-mark{width:2.1em;mix-blend-mode:multiply}
-.edition-card[aria-pressed=true] .edition-mark{mix-blend-mode:normal;filter:invert(1) sepia(.58)}
-.ln-edition{margin:.8em 0}
-.ln-edition .ln-tabs{flex:1;max-width:338px}
-.ln-edition .ln-tabs button{flex:1;white-space:nowrap;min-width:0}
-.ln-edition .ln-tabs button:last-child{flex:1.6}
+.firm-logo{width:2.36em;height:2.36em;flex:none;border-radius:2px}
 .guide-tabs{overflow-x:auto;scrollbar-width:thin}
 .guide-tabs button{white-space:nowrap}
 .dock-tab .firm-logo{border:1px solid #ecddb667}
@@ -102,8 +88,6 @@
   .enterprise .player-pill{padding:.42em .6em}
   .enterprise .board-dock .dock-tab{padding-block:.25em}
   .enterprise .player-pill .r-id .face{width:2.3em;height:2.3em}
-  .edition-card{padding:.62em;font-size:14px}
-  .edition-picker{margin-bottom:.85em}
   .setup-actions button{min-height:42px}
 }
 @media(max-height:665px) and (min-width:1000px){
@@ -114,7 +98,6 @@
   .setup-card .seat{min-height:42px;padding-block:4px}
   .setup-card .face{width:33px;height:33px}
   .setup-help,.setup-help.note{margin:.43em 0}
-  .edition-card{padding:.44em;font-size:13px}
 }
 @container(max-width:680px){
   .partner{font-size:12px}
@@ -134,10 +117,6 @@
   .enterprise .dock-tab .glyph,.enterprise .dock-tab .icon,.enterprise .dock-tab img{display:none}
   .enterprise .dock-tab .dock-label b{font-size:clamp(11px,1.55vw,14px)}
   .enterprise .board-dock .dock-label small{display:none}
-  .edition-card{font-size:13px;padding:.54em .45em;gap:.35em}
-  .edition-picker{margin-bottom:.7em;gap:.4em}
-  .edition-card .sprite{font-size:.87em}
-  .edition-card .icon{display:none}
   .e-decision{gap:.5em}
   .board-sheet:is(.sheet-draft,.sheet-dispatch,.sheet-partners,.sheet-labs) .sheet-top h2{font-size:1.07em;white-space:nowrap}
   .draft-name{font-size:1.02em}
@@ -145,7 +124,6 @@
   .e-roles .read-role{min-height:2.46em}
 }
 @media(max-height:500px),(max-width:550px){
-  .edition-card small{font-size:11px}
   .e-roles .draft-names{display:none}
   .e-roles .e-verb{padding:.44em .27em}
   .e-tags>*{padding:.42em .63em}

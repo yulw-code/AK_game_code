@@ -1,8 +1,8 @@
-# 游城拓荒 v0.1.3 · 企业扩展（历史版）
+# 游城拓荒 v0.1.4 · 拓荒计划（历史版）
 
-支持同盒企业扩展、七选五、分级电脑与实操练习。想自行挑选起手牌，请先启用企业扩展，入场后从七张角色牌里保留五张。
+开局可勾选扩展，联机大厅调整后需要重新准备。本版《感染者》入口为预告，试玩规则从 v0.1.5 开始提供。
 
-[Windows x64 ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.3/Frontier-Windows-x64-v0.1.3.zip) · [Android APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.3/Frontier-Android-v0.1.3.apk)
+[Windows x64 ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.4/Frontier-Windows-x64-v0.1.4.zip) · [Android APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.4/Frontier-Android-v0.1.4.apk)
 
 Windows 请完整解压后双击「游城拓荒.exe」。Android 为历史测试签名包。请保留现有数据，避免用旧包覆盖新版。
 
@@ -13,12 +13,12 @@ Windows 请完整解压后双击「游城拓荒.exe」。Android 为历史测试
 ### SHA-256
 
 ```text
-5fbc35415d51abb97dfed0c629f0de36f4412b424ceebebd48d79646f9ef7705  Frontier-Windows-x64-v0.1.3.zip
-f9d82a2db298a80b50d40f14e924cd6788fc5e7560a18215c300f63c715a261c  Frontier-Android-v0.1.3.apk
+712fcc0e6da16a8e0b966b0c2ffe92555c924d9d1f3e36580a85885ff224d987  Frontier-Windows-x64-v0.1.4.zip
+e28b4f44940b73aad8354a3a23c9b36c321df5cef1927ffdcbf18c75efa199a1  Frontier-Android-v0.1.4.apk
 ```
 
 ## 归档说明
 
-这份快照按当时发布文件中的路径还原到项目的对应目录。快照时间沿用本地 Windows 压缩包的修改时间 2026-12-27 00:28:18 +08:00。2026-12-27 补录，独立于主分支开发历史。
+这份快照按当时发布文件中的路径还原到项目的对应目录。快照时间沿用本地 Windows 压缩包的修改时间 2026-12-27 00:49:42 +08:00。2026-12-27 补录，独立于主分支开发历史。
 
 [该版随包说明](./game/开始游戏.txt) · [游戏入口](./game/index.html) · [完整工程的当前分支](https://github.com/yulw-code/AK_game_code)

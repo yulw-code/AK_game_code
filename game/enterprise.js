@@ -21,13 +21,6 @@
     const second=id==='rhine'||id==='rhodes';
     return crop(second?'@brands-2.png':'@brands-1.png',second?949:964,second?184:1153,[...box,152,152],'firm-logo');
   }
-  function picker(){
-    const card=(id,title,note,pic,on)=>btn('edition',id,`${pic}<span><b>${title}</b><small>${note}</small></span>${on?icon('tick'):''}`,'edition-card',false,title,on);
-    return `<div class="edition-picker" role="group" aria-label="对局玩法">
-      ${card('base','基础版','固定 5 张起手',F.art('phase-entry','edition-mark'),!S.enterprise)}
-      ${card('enterprise','企业扩展','合作企业 · 七选五',brand('rhodes'),S.enterprise)}
-    </div>`;
-  }
   function next(v){
     if(!v.enterprise||!v.options.length)return '';
     if(v.draft)return v.draft.kind==='roles'?'draft':'partners';
@@ -159,5 +152,5 @@
        ${p.removedRoles?.length?`<small>公开移出　${p.removedRoles.map(id=>esc(role(S.v,id)?.name)).join('、')}</small>`:''}
       </div>`;
   }
-  F.enterprise={guide,brand,picker,next,sheet,choices,onTable,summary};
+  F.enterprise={guide,brand,next,sheet,choices,onTable,summary};
 })(window.FrontierUI);

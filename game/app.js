@@ -6,7 +6,7 @@
   const botNames=['灰隼','赤沙','琥珀','青桦','暮鸦','雾港'];
   const {faceNames}=F;
   const fileMode=location.protocol==='file:';
-  const version='0.1.3';
+  const version='0.1.4';
   // A short-lived title lets the desktop launcher find only the app window
   // it requested, even when Chrome hands the launch to a different process.
   const originalTitle=document.title;
@@ -68,10 +68,11 @@
     return `<section class="setup scenic enter">
       <div class="scene-head">${btn('home','',icon('back')+'主菜单','glass')}${topTools()}</div>
       <div class="setup-wrap">
-        <section class="paper setup-card">
-          <header class="ribbon"><span>单人开局</span><small>${S.enterprise?'企业扩展':'基础版'}　·　8 回合</small></header>
+        <section class="paper setup-card${F.plans?' with-plan':''}">
+          <header class="ribbon"><span>单人开局</span><small>${F.plans?F.plans.name(S.plan):'基础版'}　·　8 回合</small></header>
           <div class="setup-body">
-            ${F.enterprise?F.enterprise.picker():''}
+            ${F.plans?F.plans.panel(S.plan,'edition'):''}
+            <div class="seat-editor">
             <div class="size-row"><strong>对局人数</strong>${tabs('size',{2:'2 人',3:'3 人',4:'4 人'},S.size)}</div>
             <p class="setup-help">${S.size===2?'双人规则 · 使用三人地图，加入额外部署和移除供应。':`${S.size===3?'三':'四'}人地图 · 红区从第 ${S.size===3?5:4} 回合开放。`}</p>
             <div class="seats">${players.map((pl,i)=>`<div class="seat" style="--pc:${colors[pl.color]}">
@@ -79,14 +80,18 @@
               ${i===0?btn('profile','',mark('first')+'先手 · 你 '+icon('edit'),'edit-id'):difficulty(pl,i)}
             </div>`).join('')}</div>
             <div class="setup-help note" aria-live="polite">${icon('bot')} <span><b>电脑难度 · ${levels[focus.difficulty]}</b>　${F.tactics[focus.difficulty].detail}</span></div>
-            <div class="setup-actions">${S.enterprise?btn('help',4,icon('book')+'企业规则','plain'):F.pages.briefing?btn('briefing','',icon('book')+'首局教学','plain'):btn('help','',icon('book')+'规则','plain')}${btn('newSolo','',`开始对局 ${icon('next')}`,'gold')}</div>
+            <div class="setup-actions">${S.plan.enterprise?btn('help',4,icon('book')+'企业规则','plain'):F.pages.briefing?btn('briefing','',icon('book')+'首局教学','plain'):btn('help','',icon('book')+'规则','plain')}${btn('newSolo','',`开始对局 ${icon('next')}`,'gold')}</div>
+            </div>
           </div>
         </section>
       </div></section>`;
   };
   if(![2,3,4].includes(S.size))S.size=2;
-  S.enterprise=!!F.enterprise&&get('enterprise')===true;
-  H.edition=id=>{if(S.screen==='setup'&&F.enterprise){S.enterprise=id==='enterprise';set('enterprise',S.enterprise);F.render()}};
+  S.plan=F.plans?.read()||{};
+  H.edition=id=>{
+    if(S.screen!=='setup'||S.modal||!F.plans?.toggle(S.plan,id))return;
+    F.render();F.plans.focus('edition',id);
+  };
   if(Array.isArray(get('levels'))&&get('levels').length===3&&get('levels').every(x=>['easy','normal','hard'].includes(x)))S.levels=get('levels');
   function roster(teaching=false){
     const p=S.profile, players=[{...p,bot:false,difficulty:'normal'}];
@@ -102,7 +107,7 @@
     if(S.screen!=='setup'||!['1','2','3'].includes(i)||+i>=S.size||!Object.keys(F.tactics).includes(level))return;
     S.levelSeat=+i;S.levels[i-1]=level;set('levels',S.levels);F.render();
   };
-  H.solo=()=>{S.mode='solo';F.go('setup')};
+  H.solo=()=>{S.mode='solo';S.plan=F.plans?.read()||{};F.go('setup')};
   H.home=()=>{F.practice?.clear();F.lan?.idle?.();S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.teaching=false;S.lastReplay=null;S.mode='solo';F.go('home')};
   H.lan=()=>F.lan?.open();
   F.enterRegistration=()=>{
@@ -180,7 +185,7 @@
     S.saved=ok;
   }
   function begin(slot,teaching=false){
-    const st=C.create({players:roster(teaching),seed:newSeed(),enterprise:!!S.enterprise&&!teaching});
+    const st=C.create({players:roster(teaching),seed:newSeed(),...F.plans?.read(teaching?null:S.plan)});
     S.teaching=teaching;S.lastReplay=null;
     S.mode='solo';S.saveSlot=slot;S.local=st;S.previous=null;S.zoom=1;S.v=null;save();
     F.syncGame(C.view(st,0));
@@ -254,6 +259,7 @@
     const block=(t,b,sym='')=>`<div class="guide-block">${sym?`<span class="seal">${mark(sym)}</span>`:''}<div><b>${esc(t)}</b><p>${esc(b)}</p></div></div>`;
     const chapters=[
       [
+        ['拓荒计划','每次新开一桌，默认只玩《铸基者》。勾选「企业扩展」后，先选合作企业，入场后再从七张角色牌中保留五张。带锁的扩展暂未开放。'],
         ['选择起点','点击高亮的绿色罗盘，选择城市停靠点和事件奖励。三、四人局若从 B-01 出发，额外获得三种普通资源各 2 个。','explore'],
         ['每回合暗选一张','基础版每人起手都是雷蛇、极境、德克萨斯、坎诺特和锡人。每回合各从自己手里选 1 张盖放，允许选同一角色。头像和手牌互不影响。','first'],
         ['翻牌与回收','先手可发动策略和计谋两项效果，其他人可选一项。用完的牌进弃牌区。整回合不翻牌，收尾时收回盖牌和所有弃牌。手牌用空，下次选牌前收回弃牌。'],
@@ -280,7 +286,8 @@
         ['鼠标和键盘','可拖动部署、调度、探索或移动到地图预览。按 M 看地图、H 看手牌、B 看供应、C 看城市、P 看玩家、L 看记录。盖牌时可在手牌页按数字选牌，再确认。']
       ],
       [
-        ['开一桌','在客户端的局域网页面创建房间，设置真人和电脑席位，开放局域网。同一可信网络的朋友可搜索、输入地址或扫码。','first'],
+        ['开一桌','在局域网页面创建房间，选好拓荒计划、真人和电脑席位。开放局域网后，同一可信网络的朋友可搜索、输入地址或扫码。','first'],
+        ['开局前确认','在大厅点「拓荒计划」查看本桌规则。房主调整扩展并确认后，其他玩家需要重新准备。开局后计划锁定。'],
         ['先组桌，再开始','单机局始终独立。朋友只能在联机大厅入座。开局后不再邀请新玩家，也不能替换电脑席位。'],
         ['开始','所有真人入座并准备后，由房主开始。每个人只看自己的盖牌和手牌。房主需保持游戏运行。'],
         ['中断后','在联机大厅恢复原房间，允许原玩家重连。访客请用原来的设备、地址和浏览器返回。掉线的座位可交给电脑，稍后取回。'],
