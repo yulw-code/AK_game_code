@@ -5,6 +5,21 @@
 - **Windows**　完整解压 ZIP，双击 **游城拓荒.exe**。需要 .NET Framework 4.8 和 Microsoft Edge WebView2 运行时。升级前请退出游戏并备份原目录中的 `userdata`。
 - **Android**　在 Android 8.0 及以上设备安装测试签名 APK，横屏运行。更新同签名旧版时直接覆盖安装，保留应用数据。
 
+## 版本下载
+
+日常试玩推荐 [v0.1.5](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.5)。选择下表中的版本号可查看发行说明及 SHA-256 校验文件。联机请双方使用同一版本。
+
+| 版本 | Windows x64 | Android | 主要内容 |
+| --- | --- | --- | --- |
+| [v0.1.0](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.0) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.0/Frontier-Windows-x64-v0.1.0.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.0/Frontier-Android-v0.1.0.apk) | 基础版，Windows 使用浏览器窗口启动。 |
+| [v0.1.1](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.1) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.1/Frontier-Windows-x64-v0.1.1.zip) | 未留存 | 加入本地角色创建、规则引导和对手行动演示。 |
+| [v0.1.2](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.2) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.2/Frontier-Windows-x64-v0.1.2.zip) | 未留存 | Windows 单机改为本地独立窗口。 |
+| [v0.1.3](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.3) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.3/Frontier-Windows-x64-v0.1.3.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.3/Frontier-Android-v0.1.3.apk) | 支持同盒企业扩展、七选五、分级电脑与实操练习。 |
+| [v0.1.4](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.4) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.4/Frontier-Windows-x64-v0.1.4.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.4/Frontier-Android-v0.1.4.apk) | 开局可勾选扩展，联机大厅调整后需要重新准备。 |
+| [v0.1.5](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.5) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.5/Frontier-Windows-x64-v0.1.5.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.5/Frontier-Android-v0.1.5.apk) | 新增企业家、八选五和奇数回合抉择。 |
+
+v0.1.0、v0.1.1、v0.1.3 和 v0.1.4 从原始发行包补档，标签中保留对应脚本和素材。需要构建原生客户端时，请使用 [v0.1.5 完整工程](https://github.com/yulw-code/AK_game_code/tree/v0.1.5)。v0.1.1 和 v0.1.2 仅留存了 Windows 版。
+
 ## 第一局怎么玩
 
 首次创建本地角色后，可选「开始教学局」与一名入门电脑对战。也可以从首页点「单人开局」，在「拓荒计划」中选玩法，并为每名电脑分别选择入门、标准或困难。

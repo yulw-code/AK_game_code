@@ -6,6 +6,7 @@
 # Release assets, game saves and temporary development tools
 /release/
 /tmp/
+/本地资料/
 **/userdata/
 **/__pycache__/
 *.pyc
