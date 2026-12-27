@@ -227,6 +227,13 @@
         "scaleTo": 6560,
         "box": [5621, 1401, 594, 241]
       }
+    },
+    "partners": {
+      "path": "shared/游城拓荒/04_官方图片素材/规则书内页/官方公告长图/拓荒指南_企业刷分.png",
+      "sha256": "8548de81c67a546477a6ea62f9d37d6eecce281e86e98ed68a1766fe6ed9e45b",
+      "bytes": 10005346,
+      "width": 1000,
+      "height": 11299
     }
   },
   "facilityIds": [
@@ -241,7 +248,8 @@
     "escort",
     "smelter",
     "refinery",
-    "camp"
+    "camp",
+    "bureau"
   ],
   "styleIds": [
     "support",
@@ -249,7 +257,13 @@
     "military",
     "drive",
     "industry",
-    "transit"
+    "transit",
+    "commerce",
+    "outpost",
+    "development",
+    "park",
+    "command",
+    "guard"
   ],
   "companyIds": [
     "blacksteel",
@@ -1114,6 +1128,99 @@
       "box": [779, 17, 152, 152],
       "rotate": 0,
       "expansion": "enterprise"
+    },
+    "commerce": {
+      "id": "commerce",
+      "name": "核心商业区",
+      "kind": "style",
+      "source": "photo11",
+      "x": 717,
+      "y": 477,
+      "w": 147,
+      "h": 59,
+      "box": [717, 477, 147, 59],
+      "rotate": 0,
+      "cardBox": [650, 356, 566, 349]
+    },
+    "outpost": {
+      "id": "outpost",
+      "name": "拓荒者据点",
+      "kind": "style",
+      "source": "photo11",
+      "x": 119,
+      "y": 827,
+      "w": 118,
+      "h": 109,
+      "box": [119, 827, 118, 109],
+      "rotate": 0,
+      "cardBox": [25, 732, 598, 362]
+    },
+    "development": {
+      "id": "development",
+      "name": "城建开拓区",
+      "kind": "style",
+      "source": "photo11",
+      "x": 100,
+      "y": 1228,
+      "w": 152,
+      "h": 103,
+      "box": [100, 1228, 152, 103],
+      "rotate": 0,
+      "cardBox": [21, 1125, 607, 373]
+    },
+    "park": {
+      "id": "park",
+      "name": "大型企业园",
+      "kind": "style",
+      "source": "photo11",
+      "x": 747,
+      "y": 1226,
+      "w": 99,
+      "h": 101,
+      "box": [747, 1226, 99, 101],
+      "rotate": 0,
+      "cardBox": [641, 1123, 572, 366]
+    },
+    "command": {
+      "id": "command",
+      "name": "拓荒指挥中枢",
+      "kind": "style",
+      "source": "photo11",
+      "x": 1908,
+      "y": 820,
+      "w": 127,
+      "h": 120,
+      "box": [1908, 820, 127, 120],
+      "rotate": 0,
+      "cardBox": [1824, 735, 572, 353],
+      "note": "整牌参考右边缘略缺。"
+    },
+    "guard": {
+      "id": "guard",
+      "name": "警备队辖区",
+      "kind": "style",
+      "source": "photo11",
+      "x": 1921,
+      "y": 1201,
+      "w": 129,
+      "h": 124,
+      "box": [1921, 1201, 129, 124],
+      "rotate": 0,
+      "cardBox": [1833, 1112, 563, 365],
+      "note": "整牌参考右边缘略缺。"
+    },
+    "bureau": {
+      "id": "bureau",
+      "name": "企业办事处",
+      "kind": "facility",
+      "source": "partners",
+      "x": 750,
+      "y": 7772,
+      "w": 160,
+      "h": 170,
+      "box": [750, 7772, 160, 170],
+      "rotate": 0,
+      "cardBox": [685, 7734, 228, 318]
     }
   }
 }

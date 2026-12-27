@@ -7,7 +7,7 @@ const path = require("node:path");
 const {randomBytes} = require("node:crypto");
 const base = path.join(__dirname, "../..");
 const read = name => fs.readFileSync(path.join(base, name), "utf8");
-const scripts = ["core/data.js", "core/engine.js", "host/session.js", "android/engine.js"];
+const scripts = ["core/data.js", "core/companies.js", "core/operators.js", "core/enterprise-cards.js", "core/infected.js", "core/engine.js", "host/session.js", "android/engine.js"];
 const engineSource = scripts.map(read).join("\n;\n") + "\n;\n";
 const token = () => randomBytes(16).toString("hex");
 

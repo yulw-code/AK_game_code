@@ -7,11 +7,6 @@
   const uniq=list=>Array.from(new Set(list.filter(Boolean)));
   const coord=val=>typeof val==='string'&&/^[A-GR](?:-\d{2}|\d{1,2})$/.test(val);
   const reduced=()=>!S.prefs.motion||!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const noteDelta=(old,now)=>{
-    let n=Math.min(old.length,now.length);
-    while(n&&!old.slice(-n).every((line,i)=>line===now[i]))n--;
-    return now.slice(n).map(line=>line.replace(/^第\d+回合 · /,''));
-  };
   const delta=(p,q)=>resources.filter(k=>p[k]!==q[k]).map(k=>[k,q[k]-p[k]]);
   const compact=(v,step)=>({...v,round:step.round,cycle:step.cycle,phase:step.phase,
     phaseLabel:'对手行动',actor:step.seat,options:[],collection:null,results:null});
@@ -20,15 +15,19 @@
     if(!p||!q||p.seat===now.seat)return;
     const prev=list[list.length-1];
     const same=prev&&prev.seat===p.seat&&step.round===prev.round&&step.cycle===prev.cycle;
-    const kind=step.kind;
+    let kind=step.kind;
     // Do not hold up play to show the computer opening a selector or ticking
     // an individual box. Only the submitted move and its public results matter.
-    if(kind==='end'||kind==='back'||kind==='collect'||(kind==='shift'&&!step.from))return;
-    const lines=noteDelta(old.log,now.log);
-    const own=lines.filter(l=>l.startsWith(p.name+' ')).map(l=>l.slice(p.name.length+1));
+    if(kind==='end'||kind==='back'||kind==='collect'||kind==='draft'||kind==='company'||(kind==='shift'&&!step.from))return;
+    const own=F.deltaLog(old,now).filter(m=>m.seat===p.seat).map(m=>m.title);
     const changed=delta(p,q);
+    if(kind==='confirm'&&step.phase==='draft')kind='keep';
+    if(kind==='confirm'&&step.phase==='company')kind='alliance';
+    // An unlabelled selection is a private candidate choice. In that case
+    // only the eventual public effect belongs in the replay.
+    if(kind==='select'&&!step.label&&!own.length&&!changed.length)return;
     if((kind==='skip'||kind==='confirm'&&step.phase!=='collect')&&!own.length&&!changed.length)return;
-    if(kind==='cover'&&prev?.kind==='cover'&&step.round===prev.round){
+    if(['cover','keep','alliance'].includes(kind)&&prev?.kind===kind&&step.round===prev.round){
       prev.seats.push(p.seat);prev.after=now;return;
     }
     if(same&&(
@@ -48,7 +47,7 @@
       target:step.target||(moved?q.city:null),event:kind==='event'?old.event:null,
       funding:['start','bonus'].includes(step.phase)&&!['start','bonus'].includes(now.phase)};
     if(kind==='skip'&&frame.funding)frame.kind='bonus';
-    if(kind==='confirm'&&step.phase==='collect')frame.kind='harvest';
+    if(kind==='confirm'&&(step.phase==='collect'||step.targets))frame.kind='harvest';
     list.push(frame);
   }
   // Each view is filtered for the local seat by the rules engine. No reference
@@ -67,7 +66,10 @@
   }
   function annotate(f){
     const a=f.after,p=a.players[f.seat],b=f.before,q=b.players[f.seat];
-    const name=f.seats.length>1?f.seats.map(i=>a.players[i].name).join('、'):p.name;
+    const name=f.seats.map(i=>{
+      const n=a.players[i].name;
+      return a.players.some(x=>x.seat!==i&&x.name===n)?`${i+1} 号 · ${n}`:n;
+    }).join('、');
     const role=f.kind==='reveal'?by(a.roles,f.card):null;
     const facility=f.card&&(by(b.supply,f.card)||by(p.grid.filter(Boolean),f.card)||b.building);
     const style=by(a.styles,f.style);
@@ -76,7 +78,9 @@
     const extra=f.extras.filter(t=>!t.includes('获得先手')&&!t.includes('保留了盖牌'));
     const path=uniq([...(f.via||[]),f.route]).filter(v=>by(a.routes,v));
     const changed=delta(q,p);
-    const gained=f.reward?Object.entries(f.reward).filter(([,v])=>v!==0):[];
+    const gained=f.reward?Object.entries(f.reward).filter(([k,v])=>resources.includes(k)&&Number.isFinite(v)&&v!==0):[];
+    const company=a.enterprise?.companies.find(c=>(p.levels?.[c.id]||0)>(q.levels?.[c.id]||0));
+    const level=company?p.levels[company.id]:0;
     const details=[];
     let title='';
     switch(f.kind){
@@ -84,6 +88,17 @@
       case 'bonus':title='放弃额外部署';break;
       case 'prune':title='移除「'+(facility?.name||'设施')+'」';details.push('供应区已移除这张设施牌。'+(a.supply.length===b.supply.length?'从牌堆补充了新牌。':''));break;
       case 'cover':title=f.seats.length>1?f.seats.length+' 名对手已盖放':'盖放角色牌';details.push('对手已选好本回合的角色。翻开前，其他玩家只能看到牌背。');break;
+      case 'keep':title='已保留五张角色牌';details.push('每人私下移出'+(a.infected?'三':'两')+'张角色牌，开局选择不会公开。');break;
+      case 'founder':{
+        const person=by(a.founders,p.founder);
+        title='选择企业家「'+(person?.name||f.label)+'」';details.push(person?.detail);break;
+      }
+      case 'decision':{
+        const choice=p.decisions?.find(d=>d.round===f.round);
+        title=choice?choice.side+' 面 · '+choice.name:f.label;details.push(choice?.detail);break;
+      }
+      case 'tactic':title=f.label||'发动企业家能力';break;
+      case 'alliance':title='确定初始企业';details.push(a.enterprise?.companies.length?'本局合作企业　'+a.enterprise.companies.map(c=>c.name).join('、'):'所有玩家选定后公开本局的四家企业。');break;
       case 'reveal':{
         title='翻开「'+(role?.name||'角色')+'」';
         const order=(f.order||'').split('').map(key=>key==='S'?'策略 · '+role?.strategyName:'计谋 · '+role?.tacticName);
@@ -107,13 +122,17 @@
       case 'remote':title=f.label;break;
       default:title=f.label||extra[0]||'结算行动';if(f.prompt&&f.prompt!==title)details.push(f.prompt);
     }
+    if(company&&!f.publicOnly&&f.kind!=='alliance'){
+      const reward=company.levels[level-1];
+      details.push(`${company.name}　${level} 级${reward?' · '+(reward.trigger?'解锁特效　':'')+reward.detail:''}`);
+    }
     if(f.event)details.push(`「${f.event.name}」· 每次产出 ${f.event.amount} ${names[f.event.resource]}`);
     if(f.kind==='start'&&dest==='B-01')details.push('起点额外奖励，源岩、源石和异铁各 2 个。');
     if(f.funding)details.push('按座次发放起始金券'+(a.players.length===2?'，后手另得 3 分。':'。'));
     const impact=delta(b.players[a.seat],a.players[a.seat]);
     const areas=a.areas.filter((x,i)=>x.winner!==b.areas[i]?.winner&&x.winner===f.seat);
     const gainedAreas=areas.map(x=>x.id).join('、');
-    return {...f,p,name,role,facility,style,path,title,details:uniq(details),
+    return {...f,p,name,role,facility,style,path,title,partner:company,details:uniq(details),
       deltas:f.funding?gained:changed,impact:f.funding?[]:impact,gainedAreas};
   }
   function targetsFor(f){
@@ -148,20 +167,19 @@
 // A network client gets a public snapshot, not the intermediate decisions.
   // Keep simultaneous effects together and never infer a face-down identity.
   function remote(before,after){
-    const players=after.players.slice().sort((x,y)=>y.name.length-x.name.length);
     const frames=[];
-    for(const line of noteDelta(before.log,after.log)){
-      const p=players.find(x=>line.startsWith(x.name+' '));
-      if(!p||p.seat===after.seat)continue;
-      const label=line.slice(p.name.length+1).replace(/。$/,'');
+    for(const {seat,title,round} of F.deltaLog(before,after)){
+      const p=after.players[seat];
+      if(!p||seat===after.seat)continue;
+      const label=title.replace(/。$/,'');
       if(!label||label==='获得先手'||label==='已盖放'&&after.phase==='cover')continue;
       const prev=frames[frames.length-1];
       const targets=(label.match(/[A-GR](?:-\d{2}|\d{1,2})/g)||[]).filter(id=>node(after,id));
-      if(prev&&prev.seat===p.seat&&prev.kind==='remote'&&label!=='已盖放'){
+      if(prev&&prev.round===round&&prev.seat===p.seat&&prev.kind==='remote'&&label!=='已盖放'&&prev.extras.length<3){
         prev.extras.push(label);prev.targets.push(...targets);continue;
       }
       const kind=label==='已盖放'?'cover':'remote';
-      frames.push({kind,seat:p.seat,seats:[p.seat],round:before.round,cycle:before.cycle,phase:before.phase,
+      frames.push({kind,seat:p.seat,seats:[p.seat],round,cycle:before.cycle,phase:before.phase,
         before,after,targets,extras:[],label,publicOnly:true});
     }
     return frames;
@@ -174,8 +192,10 @@
       ${f.gainedAreas&&!f.publicOnly?`<span>${esc(f.gainedAreas)} 区领先</span>`:''}</div>`;
   }
   function artwork(f,facilityArt){
-    if(f.kind==='cover')return `<div class="rp-backs">${f.seats.map((seat,i)=>`<img src="assets/back.png" alt="已盖放" style="--i:${i}">`).join('')}</div>`;
+    if(f.kind==='cover'||f.kind==='keep')return `<div class="rp-backs">${f.seats.map((seat,i)=>`<img src="assets/back.png" alt="${f.kind==='cover'?'已盖放':'已选好五张手牌'}" style="--i:${i}">`).join('')}</div>`;
+    if(f.kind==='alliance'&&F.enterprise&&f.after.enterprise?.companies.length)return `<div class="rp-firms">${f.after.enterprise.companies.map(c=>F.enterprise.brand(c.id)).join('')}</div>`;
     if(f.role)return `<div class="rp-flip"><img src="assets/back.png" alt="">${roleArt(f.role.id)}</div>`;
+    if(f.partner&&F.enterprise)return `<div class="rp-firms">${F.enterprise.brand(f.partner.id)}</div>`;
     if(f.facility)return `<div class="rp-facility">${facilityArt(f.facility)}</div>`;
     if(f.style&&F.original[f.style.id])return art(f.style.id,'rp-style');
     if(f.kind==='start'||f.kind==='move')return art('city-'+marker(f.p),'rp-city rp-ink-'+f.p.color);

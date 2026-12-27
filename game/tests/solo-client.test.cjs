@@ -8,7 +8,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const scripts = ["core/data.js","core/engine.js","kit.js","table.js","gallery.js","app.js"].map(filename=>
+const scripts = ["core/data.js","core/companies.js","core/operators.js","core/enterprise-cards.js",
+  "core/infected.js","core/engine.js","kit.js","table.js","gallery.js","desk.js","enterprise.js","infected.js","plans.js","app.js"].map(filename=>
   new vm.Script(fs.readFileSync(path.join(__dirname,"..",filename),"utf8"),{filename})
 );
 const copy = x => JSON.parse(JSON.stringify(x));
@@ -90,14 +91,15 @@ function client(seed=11,localStorage=storage()) {
     nickname.id="nickname";nickname.value=value;
     for (const fn of handlers.input) await fn({target:nickname});
   }
-  async function start(n) {
+  async function start(n,enterprise=false) {
     await press("solo");
+    if(enterprise)await press("edition","enterprise");
     await press("size",n);
     for (let i=1;i<n;i++) await press("level",i+"-"+["easy","normal","hard"][i-1]);
     await press("newSolo");
     assert.equal(S.screen,"game");
-    assert.equal(S.sheet,"");
-    assert.equal(S.v.step,"start");
+    assert.equal(S.sheet,enterprise?"partners":"");
+    assert.equal(S.v.step,enterprise?"company":"start");
     assert.equal(S.v.players.length,n);
     assert.equal(S.v.players[0].bot,false);
     for (let i=1;i<n;i++) {
@@ -238,8 +240,78 @@ test("计分预览从公开数据计算，能单独显示资源分、区块分�
   assert.deepEqual(copy(S.v),original);
   assert.deepEqual(ui.saved(),before);
 });
+for (const n of [2,3,4]) test("企业版 · "+n+" 人桌从企业选择、七选五到逐区结算，全程走界面",async()=>{
+  const ui=client(23+n),{S,C,press}=ui;
+  await ui.start(n,true);
+  const seen=new Set();
+  let retained=[];
+  for(let turn=0;S.v.phase!=="end";turn++){
+    assert.ok(turn<350,"企业版对局未结束");
+    const old=S.v;
+    seen.add(old.step);
+    if(old.draft?.kind==="roles"){
+      assert.equal(S.sheet,"draft");
+      assert.equal((ui.html().match(/class="take-role"/g)||[]).length,7);
+      if(old.draft.selected.length===2)retained=old.hand.filter(id=>!old.draft.selected.includes(id));
+    }
+    if(old.draft?.kind==="company")assert.equal(old.draft.required,n===2?2:1);
+    if(old.step==="cover"&&old.round===1){
+      assert.deepEqual(old.hand,retained);
+      assert.equal((ui.html().match(/data-hand=/g)||[]).length,5);
+      await press("compare");
+      assert.equal(S.compare,true);
+      await press("compare");
+    }
+    const opt=old.options.find(o=>o.id===C.suggest(S.local,0).id);
+    assert.ok(opt);
+    try {await play(ui,opt);}
+    catch(error){error.message+=` (${old.step} / ${old.prompt} / ${opt.kind} ${opt.label})`;throw error;}
+  }
+  assert.equal(S.v.results.length,n);
+  for(const k of ["company","draft","cover","action","collect"])assert.ok(seen.has(k),k);
+  const snapshot=JSON.stringify(ui.saved());
+  await press("reviewArea",0);
+  for(let index=0;index<S.v.areas.length;index++){
+    assert.equal(S.review,index);
+    assert.match(ui.html(),/终局回顾/);
+    await press("reviewArea",index+1);
+  }
+  assert.match(ui.html(),/资源换分/);
+  const totals=Array.from(ui.html().matchAll(/class="tally-amount"><b>(-?\d+)<\/b>/g),m=>Number(m[1]));
+  assert.deepEqual(totals,Array.from(S.v.results,x=>x.total));
+  await press("showDecision");
+  assert.equal(S.review,null);
+  assert.equal(S.sheet,"results");
+  assert.equal(JSON.stringify(ui.saved()),snapshot);
+});
 
-test("图鉴可查 27 个原牌区域，放大、翻页和分层返回不改变对局",async()=>{
+test("企业局勾选后撤销、查看原牌、半途读档、回到基础版开新局",async()=>{
+  const ui=client(23);
+  await ui.start(2,true);
+  while(ui.S.v.step!=="draft"){
+    const o=ui.S.v.options.find(x=>x.id===ui.C.suggest(ui.S.local,0).id);
+    await play(ui,o);
+  }
+  await ui.press("roleDetail","mountain");
+  assert.match(ui.html(),/开辟商路/);
+  const d=next(ui,"draft",{card:"mountain"});
+  await ui.press("entrust",d.id);
+  assert.deepEqual(copy(ui.S.v.draft.selected),["mountain"]);
+  const resumed=client(23,ui.localStorage);
+  await resumed.press("resumeSolo",ui.S.saveSlot);
+  assert.equal(resumed.S.sheet,"draft");
+  assert.deepEqual(copy(resumed.S.v.draft.selected),["mountain"]);
+  await play(resumed,next(resumed,"draft",{card:"mountain"}));
+  assert.deepEqual(copy(resumed.S.v.draft.selected),[]);
+  await resumed.press("open","pause");
+  await resumed.press("exitMatch");
+  await resumed.start(2);
+  assert.equal(resumed.S.v.enterprise,undefined);
+  assert.equal(resumed.S.v.roles.length,5);
+  assert.equal(ui.localStorage.read("solo.0").state.phase,"draft");
+});
+
+test("图鉴可查 44 个原牌区域，放大、翻页和分层返回不改变对局",async()=>{
   const ui=client(),{S,press}=ui;
   await ui.start(2);
   await play(ui,next(ui,"start"));
@@ -247,7 +319,7 @@ test("图鉴可查 27 个原牌区域，放大、翻页和分层返回不改变�
   await press("open","pause");
   await press("help");
   await press("gallery");
-  for(const [group,count] of [5,14,6,2].entries()){
+  for(const [group,count] of [15,15,12,2].entries()){
     await press("albumTab",group);
     assert.equal(ui.buttons().filter(b=>b.dataset.do==="albumCard").length,count);
     for(let index=0;index<count;index++){
@@ -581,4 +653,137 @@ test("低频效果可从设施、城市和地图面板提交，含双支付、�
   await play(ui,next(ui,"event"));
   assert.equal(ui.S.v.players[0].city,"C-02");
   assert.ok(ui.S.v.routes.find(x=>x.id==="C2").marks.includes(0));
+});
+test("电脑难度逐席显示。改人数、切玩法与重开后保留偏好，旧对局保留原设定",async()=>{
+  const a=client(95);
+  await a.press("solo");await a.press("size","4");
+  await a.press("level","1-easy");await a.press("level","3-hard");
+  for(const [seat,k,desc] of [[1,'easy','熟悉规则'],[2,'normal','均衡发展'],[3,'hard','争夺区块']]){
+    assert.match(a.html(),new RegExp('data-do="level" data-v="'+seat+'-'+k+'"[^>]+aria-pressed="true"'));
+    assert.ok(a.html().includes(desc));
+  }
+  assert.match(a.html(),/电脑难度 · 困难/);
+  await a.press("size","2");
+  assert.match(a.html(),/电脑难度 · 入门/);
+  await a.press("edition","enterprise");await a.press("size","4");
+  await a.press("newSolo");
+  const difficulties=ui=>Array.from(ui.S.v.players.slice(1),p=>p.difficulty);
+  assert.deepEqual(difficulties(a),["easy","normal","hard"]);
+  const b=client(96,a.localStorage);
+  await b.press("solo");
+  assert.equal(b.S.plan.enterprise,false);
+  assert.equal(b.S.size,4);
+  assert.deepEqual(Array.from(b.S.levels),["easy","normal","hard"]);
+  await b.press("level","1-hard");await b.press("level","3-easy");
+  await b.press("newSolo");
+  assert.deepEqual(difficulties(b),["hard","normal","easy"]);
+  const c=client(97,b.localStorage);
+  await c.press("open","saves");await c.press("resumeSolo",0);
+  assert.equal(c.S.v.phase,"company");
+  assert.deepEqual(difficulties(c),["easy","normal","hard"]);
+  await c.press("sheet","status");
+  for(const type of ['入门','标准','困难'])assert.ok(c.html().includes(type+'电脑'));
+});
+test("每次单人开局都从铸基者开始，切换扩展保留席位，旧偏好和无企业依赖的感染者开关不会混入",async()=>{
+  const prefs=storage();
+  prefs.write("enterprise",true);
+  const ui=client(54,prefs);
+  const cards=()=>ui.html().match(/<button role="checkbox"[^>]*>/g)||[];
+  const states=()=>cards().map(tag=>[tag.includes('aria-checked="true"'),/\sdisabled\b/.test(tag)]);
+  await ui.press("solo");
+  assert.match(ui.html(),/拓荒计划/);
+  assert.match(ui.html(),/固定|相同的五张/);
+  assert.match(ui.html(),/扩展试玩/);
+  assert.deepEqual(states(),[[true,true],[false,false],[false,false]]);
+  assert.ok(!ui.has("edition","base")&&ui.has("edition","infected"));
+  await ui.press("edition","infected");
+  assert.deepEqual(states(),[[true,true],[true,false],[true,false]]);
+  assert.match(ui.html(),/入场后八选五/);
+  await ui.press("edition","enterprise");
+  assert.deepEqual(states(),[[true,true],[false,false],[false,false]]);
+  await ui.press("edition","enterprise");
+  await ui.press("size","3");await ui.press("level","2-hard");
+  assert.deepEqual(states(),[[true,true],[true,false],[false,false]]);
+  assert.match(ui.html(),/先选合作企业/);
+  await ui.press("edition","enterprise");
+  assert.equal(ui.S.plan.enterprise,false);
+  assert.equal(ui.S.levels[1],"hard");
+  await ui.press("edition","enterprise");
+  await ui.press("home");await ui.press("solo");
+  assert.equal(ui.S.size,3);
+  assert.equal(ui.S.plan.enterprise,false);
+  ui.S.plan.infected=true;
+  await ui.press("newSolo");
+  assert.equal(ui.S.v.step,"start");
+  assert.equal(!!ui.S.v.enterprise,false);
+  assert.ok(!Object.hasOwn(ui.S.local,"infected"));
+});
+test("感染者四人桌从电脑逆选、八选五到四次抉择都可操作，中途读档保留企业家",async()=>{
+  let ui=client(143);
+  await ui.press("solo");await ui.press("edition","infected");await ui.press("size",4);
+  await ui.press("newSolo");
+  assert.equal(ui.S.v.step,"founder");
+  assert.equal(ui.S.sheet,"founders");
+  assert.equal(ui.S.v.actor,0);
+  const chosen=ui.S.v.players.slice(1).map(p=>p.founder);
+  assert.ok(chosen.every(Boolean));assert.equal(new Set(chosen).size,3);
+  assert.equal(ui.S.v.options.filter(o=>o.kind==="founder").length,2);
+  assert.equal(ui.saved().actor,0);
+  await ui.press("incBook");assert.equal(ui.S.modal,"incBook");
+  await ui.press("incPage",1);await ui.press("incZoom");
+  assert.match(ui.html(),/cards\d+\.jpg/);
+  await ui.press("dismiss");assert.equal(ui.S.sheet,"founders");
+  let savedPerson,discarded=0,steps=0;
+  const rounds=[];
+  while(ui.S.v.phase!=="end"){
+    assert.ok(++steps<550);
+    const {v,local}=ui.S;
+    const suggest=ui.C.suggest(local,0);
+    let o=v.options.find(t=>t.id===suggest.id);
+    if(o.kind==="founder"){
+      savedPerson=o.founder;
+      assert.ok(ui.has("pick",o.id));
+    }
+    if(o.kind==="draft"){
+      assert.equal(v.hand.length,8);
+      assert.ok(ui.has("commit",o.id));discarded++;
+    }
+    if(o.kind==="decision"){
+      assert.equal(v.options.filter(x=>x.kind==="decision").length,2);
+      assert.equal(v.players[0].founder,savedPerson);
+      if(!rounds.length)assert.equal(v.hand.length,5);
+      rounds.push(v.round);
+      o=next(ui,"decision",{side:rounds.length%2?"A":"B"});
+      assert.ok(ui.has("pick",o.id));
+      if(v.round===3){
+        const saved=ui.saved();
+        ui=client(429,ui.localStorage);
+        await ui.press("resumeSolo",0);
+        assert.deepEqual(copy(ui.S.local),saved);
+        assert.equal(ui.S.sheet,"decision");
+        await ui.press("sheet","founders");
+        assert.match(ui.html(),/inc-log-line/);
+        await ui.press("showDecision");
+      }
+    }
+    if(!ui.has("commit",o.id)&&!ui.has("pick",o.id)&&!o.target&&ui.has("moreActions")){
+      await ui.press("moreActions");
+    }
+    await play(ui,o);
+  }
+  assert.equal(discarded,3);
+  assert.deepEqual(rounds,[1,3,5,7]);
+  assert.deepEqual(Array.from(ui.S.v.players[0].decisions,d=>d.side),["A","B","A","B"]);
+  assert.equal(ui.S.sheet,"results");
+  assert.ok(ui.S.v.results.every(r=>r.total===r.score+r.control+r.resources+r.founderBonus));
+  const lastArea=ui.S.v.areas.length;
+  await ui.press("reviewArea",0);
+  await ui.press("reviewArea",lastArea);
+  assert.match(ui.html(),/企业家计分/);
+  await ui.press("reviewArea",lastArea+1);
+  assert.match(ui.html(),/资源换分/);
+  const totals=Array.from(ui.html().matchAll(/class="tally-amount"><b>(-?\d+)<\/b>/g),m=>Number(m[1]));
+  assert.deepEqual(totals,Array.from(ui.S.v.results,r=>r.total));
+  await ui.press("showDecision");
+  assert.equal(ui.S.sheet,"results");
 });

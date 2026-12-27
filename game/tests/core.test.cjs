@@ -103,7 +103,7 @@ test("地图与牌堆的数量、编号及完整可达性",()=>{
     }
   }
   const large=game(4),small=game(3);
-  assert.deepEqual(large.awards,{A:3,B:3,C:3,D:3,E:4,F:6,G:3,R:3});
+  assert.deepEqual(large.awards,{A:3,B:3,C:3,D:3,E:4,F:4,G:3,R:3});
   assert.deepEqual(at(large,"C2").points,["B-02","B-03","C-01","C-02"]);
   assert.equal(at(large,"C2").slots,2);
   assert.equal(at(large,"R6").slots,1);
@@ -784,12 +784,13 @@ test("二级样式支持旋转不支持镜像，使用消耗次数并与同轮�
 
 test("军工化区域最多部署三次，复合动力系统支付混合原料并在航道放标记",()=>{
   let s=fixture("tin",4);
-  s.players.forEach(p=>p.styles.push("military"));
+  s.players[0].styles.push("military");
+  s.players[0].styleCounts.military=3;
   s=take(s,"special",{style:"military"});
   for (const target of ["A1","B1","C1"]) s=take(s,"deploy",{target});
   assert.equal(s.remaining,0);
   assert.deepEqual(s.players[0].usedStyles,["military"]);
-  assert.equal(core.view(s,0).players[0].markers,25);
+  assert.equal(core.view(s,0).players[0].markers,23);
   s=fixture("tin");
   Object.assign(s.players[0],{styles:["drive"],rock:1,ore:1,iron:2});
   discovered(s,"C-01","rock");
@@ -940,7 +941,8 @@ function verify(s) {
     assert.equal(s.points.filter(x=>x.city===p.seat).length,p.city?1:0);
     assert.equal(p.grid.length,12);
     const own=s.routes.concat(s.points).reduce((sum,x)=>sum+x.marks.filter(o=>o===p.seat).length,0);
-    assert.ok(own+p.styles.length<=29);
+    const declared=p.styles.reduce((n,id)=>n+(p.styleCounts?.[id] ?? 1),0);
+    assert.ok(own+declared<=29);
     assert.equal(new Set(p.styles).size,p.styles.length);
   }
   for (const x of s.points.concat(s.routes)) {

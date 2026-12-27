@@ -6,7 +6,7 @@
   const botNames=['灰隼','赤沙','琥珀','青桦','暮鸦','雾港'];
   const {faceNames}=F;
   const fileMode=location.protocol==='file:';
-  const version=F.nativeDesktop?'0.1.2':'0.1.1';
+    const version='0.1.5';
   // A short-lived title lets the desktop launcher find only the app window
   // it requested, even when Chrome hands the launch to a different process.
   const originalTitle=document.title;
@@ -50,38 +50,48 @@
       ${topTools()}
       <div class="main-menu">${logo}
         <div class="menu-stack">
-          ${active?menu('load','resumeSolo','继续对局',`${active.players.length} 人桌　·　第 ${active.round} / 8 回合`,true,recent.slot):''}
+          ${active?menu('load','resumeSolo','继续对局',`${active.infected?'感染者 · ':active.enterprise?'企业 · ':''}${active.players.length} 人桌　·　第 ${active.round} / 8 回合`,true,recent.slot):''}
           ${menu('play','solo','单人开局','与电脑对局',!active)}
           ${menu('lan','lan','局域网联机','创建房间或加入朋友')}
+          ${F.practice?btn('practice','',icon('cards')+'实操练习'+icon('next'),'glass home-practice'):''}
           <div class="mini-row">${btn('open','saves',icon('save')+'本地存档','glass')}${btn('help','',icon('book')+'玩法指南','glass')}</div>
         </div>
       </div>
-      <div class="home-foot"><span>本地试玩　/　基础版　v${version}</span><span class="end-tools">${S.platform==='windows'?btn('quit','',icon('exit')+'退出游戏','link-light'):''}</span></div>
+      <div class="home-foot"><span>本地试玩　/　${F.enterprise?'铸基者':'基础版'}　v${version}</span><span class="end-tools">${S.platform==='windows'?btn('quit','',icon('exit')+'退出游戏','link-light'):''}</span></div>
       </section>`;
   };
   F.pages.setup=()=>{
     const p=S.profile;
     const players=roster();
-    const labels={easy:'放慢扩张节奏，适合熟悉规则。',normal:'兼顾建设和探索，适合第一局。',hard:'更注重区域控制、收益和终局分数。'};
+    const focus=players[S.levelSeat]?.bot?players[S.levelSeat]:players[1];
+    const difficulty=(pl,i)=>`<div class="tabs sm ai-tabs" role="group" aria-label="${esc(pl.name)}的电脑难度">${Object.entries(F.tactics).map(([k,t])=>btn('level',i+'-'+k,F.grade(k)+levels[k],pl.difficulty===k?'active':'',false,pl.name+' · '+levels[k]+'电脑　'+t.detail,pl.difficulty===k)).join('')}</div>`;
     return `<section class="setup scenic enter">
       <div class="scene-head">${btn('home','',icon('back')+'主菜单','glass')}${topTools()}</div>
       <div class="setup-wrap">
-        <section class="paper setup-card">
-          <header class="ribbon"><span>单人开局</span><small>基础版　·　8 回合</small></header>
+        <section class="paper setup-card${F.plans?' with-plan':''}">
+          <header class="ribbon"><span>单人开局</span><small>${F.plans?F.plans.name(S.plan):'基础版'}　·　8 回合</small></header>
           <div class="setup-body">
+            ${F.plans?F.plans.panel(S.plan,'edition'):''}
+            <div class="seat-editor">
             <div class="size-row"><strong>对局人数</strong>${tabs('size',{2:'2 人',3:'3 人',4:'4 人'},S.size)}</div>
             <p class="setup-help">${S.size===2?'双人规则 · 使用三人地图，加入额外部署和移除供应。':`${S.size===3?'三':'四'}人地图 · 红区从第 ${S.size===3?5:4} 回合开放。`}</p>
             <div class="seats">${players.map((pl,i)=>`<div class="seat" style="--pc:${colors[pl.color]}">
-              ${face(pl.avatar)}<div class="persona">${dot({...pl,seat:i})}<b>${esc(pl.name)}</b></div>
-              ${i===0?btn('profile','',mark('first')+'先手 · 你 '+icon('edit'),'edit-id'):tabs('level',Object.fromEntries(Object.entries(levels).slice(1).map(([k,v])=>[i+'-'+k,v])),i+'-'+pl.difficulty,'sm')}
+              ${face(pl.avatar)}<div class="persona">${dot({...pl,seat:i})}<span class="seat-label"><b>${esc(pl.name)}</b>${pl.bot?`<small><span>${levels[pl.difficulty]}电脑 · </span>${F.tactics[pl.difficulty].short}</small>`:''}</span></div>
+              ${i===0?btn('profile','',mark('first')+'先手 · 你 '+icon('edit'),'edit-id'):difficulty(pl,i)}
             </div>`).join('')}</div>
-            <p class="setup-help note">${icon('bot')} ${labels[players[1].difficulty]}</p>
-            <div class="setup-actions">${F.pages.briefing?btn('briefing','',icon('book')+'首局教学','plain'):btn('help','',icon('book')+'规则','plain')}${btn('newSolo','',`开始对局 ${icon('next')}`,'gold')}</div>
+            <div class="setup-help note" aria-live="polite">${icon('bot')} <span><b>电脑难度 · ${levels[focus.difficulty]}</b>　${F.tactics[focus.difficulty].detail}</span></div>
+            <div class="setup-actions">${S.plan.infected?btn('help',5,icon('book')+'扩展规则','plain'):S.plan.enterprise?btn('help',4,icon('book')+'企业规则','plain'):F.pages.briefing?btn('briefing','',icon('book')+'首局教学','plain'):btn('help','',icon('book')+'规则','plain')}${btn('newSolo','',`开始对局 ${icon('next')}`,'gold')}</div>
+            </div>
           </div>
         </section>
       </div></section>`;
   };
   if(![2,3,4].includes(S.size))S.size=2;
+  S.plan=F.plans?.read()||{};
+  H.edition=id=>{
+    if(S.screen!=='setup'||S.modal||!F.plans?.toggle(S.plan,id))return;
+    F.render();F.plans.focus('edition',id);
+  };
   if(Array.isArray(get('levels'))&&get('levels').length===3&&get('levels').every(x=>['easy','normal','hard'].includes(x)))S.levels=get('levels');
   function roster(teaching=false){
     const p=S.profile, players=[{...p,bot:false,difficulty:'normal'}];
@@ -91,10 +101,14 @@
     }
     return players;
   }
-  H.size=n=>{S.size=+n;set('size',+n);F.render()};
-  H.level=id=>{const [i,level]=id.split('-');S.levels[i-1]=level;set('levels',S.levels);F.render()};
-  H.solo=()=>{S.mode='solo';F.go('setup')};
-  H.home=()=>{F.lan?.idle?.();S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.teaching=false;S.lastReplay=null;S.mode='solo';F.go('home')};
+  H.size=n=>{if(![2,3,4].includes(+n))return;S.size=+n;set('size',+n);F.render()};
+  H.level=id=>{
+    const [i,level]=String(id).split('-');
+    if(S.screen!=='setup'||!['1','2','3'].includes(i)||+i>=S.size||!Object.keys(F.tactics).includes(level))return;
+    S.levelSeat=+i;S.levels[i-1]=level;set('levels',S.levels);F.render();
+  };
+  H.solo=()=>{S.mode='solo';S.plan=F.plans?.read()||{};F.go('setup')};
+  H.home=()=>{F.practice?.clear();F.lan?.idle?.();S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.teaching=false;S.lastReplay=null;S.mode='solo';F.go('home')};
   H.lan=()=>F.lan?.open();
   F.enterRegistration=()=>{
     if(!S.firstVisit||!F.pages.register)return false;
@@ -157,7 +171,7 @@
     const entries=saved.map(x=>{
       const v=x.state,t=new Date(x.time);
       const dt=`${t.getMonth()+1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}`;
-      return `<div class="saved-row">${face(v.players[0].avatar)}<span><b>${esc(v.players[0].name)} · ${v.players.length} 人桌</b><small>${v.phase==='end'?'已结束':`第 ${v.round} / 8 回合`}　${dt}</small></span>${btn('resumeSolo',x.slot,v.phase==='end'?'结算':'继续','gold')}${ib('close','删除这份存档','deleteSave',x.slot)}</div>`;
+      return `<div class="saved-row">${face(v.players[0].avatar)}<span><b>${esc(v.players[0].name)} · ${v.players.length} 人桌</b><small>${v.infected?'感染者':v.enterprise?'企业扩展':'基础版'} · ${v.phase==='end'?'已结束':`第 ${v.round} / 8 回合`}　${dt}</small></span>${btn('resumeSolo',x.slot,v.phase==='end'?'结算':'继续','gold')}${ib('close','删除这份存档','deleteSave',x.slot)}</div>`;
     }).join('');
     return dialog('本地存档',`${entries||'<p>还没有单人存档。开始对局后，每一步都会自动保存。</p>'}<p class="about">保留最近三局。联机对局由房主在局域网页面恢复。</p>`,'','compact');
   };
@@ -165,16 +179,19 @@
     set('solo.'+id,null);S.modal='saves';F.render();
   },true);
   function save(){
-    if(!S.local)return;
+    if(!S.local||S.practice)return;
     const ok=set('solo.'+S.saveSlot,{time:Date.now(),slot:S.saveSlot,state:S.local,teaching:S.teaching});
     if(!ok&&!S.warn){S.warn=true;toast('本地存储不可用。请勿关闭本次对局。',5000)}
     S.saved=ok;
   }
   function begin(slot,teaching=false){
-    const st=C.create({players:roster(teaching),seed:newSeed()});
+    const initial=C.create({players:roster(teaching),seed:newSeed(),...F.plans?.read(teaching?null:S.plan)});
+    // 企业家从末位开始选。先把电脑的选择演示给玩家，并将进度存到真人的第一个操作。
+    const replay=initial.infected?F.playback?.capture(initial):null;
+    const st=initial.infected?C.advanceBots(initial,replay?.observe):initial;
     S.teaching=teaching;S.lastReplay=null;
     S.mode='solo';S.saveSlot=slot;S.local=st;S.previous=null;S.zoom=1;S.v=null;save();
-    F.syncGame(C.view(st,0));
+    F.syncGame(C.view(st,0),replay?.finish());
   }
   H.newSolo=mode=>{
     const teaching=mode==='guided';
@@ -196,6 +213,7 @@
   };
   F.commit=async id=>{
     if(S.busy||S.replay||!S.v?.options.some(o=>o.id===id))return;
+    if(S.practice)return F.practice.commit(id);
     if(S.mode==='lan'){await F.lan.act(id);return}
     S.busy=true;
     try{
@@ -222,7 +240,7 @@
       return;
     }
     F.ask('退出游戏',S.mode==='lan'?'将保存并挂起房间，其他玩家会断开。可在联机大厅恢复。':
-      (inSolo?'本局进度已保存在这台设备上，下次可以继续对局。':'确定关闭游戏窗口吗？'),'保存并退出',()=>F.lan.shutdown());
+      (inSolo?'本局进度已保存在这台设备上，下次可以继续对局。':S.practice?'退出后可以从选关页重新练习。':'确定关闭游戏窗口吗？'),S.practice?'退出游戏':'保存并退出',()=>F.lan.shutdown());
   };
   H.teach=()=>{
     if(S.mode!=='solo'||!S.local)return;
@@ -230,6 +248,7 @@
     toast(S.teaching?'规则引导已开启。可随时在对局菜单中关闭。':'本局已关闭规则引导');
   };
   H.exitMatch=()=>{
+    if(S.practice)return H.practice();
     if(S.mode==='lan')return F.lan.exit();
     save();
     if(S.saved||S.v.phase==='end')H.home();
@@ -243,6 +262,7 @@
     const block=(t,b,sym='')=>`<div class="guide-block">${sym?`<span class="seal">${mark(sym)}</span>`:''}<div><b>${esc(t)}</b><p>${esc(b)}</p></div></div>`;
     const chapters=[
       [
+        ['拓荒计划','每次新开一桌，默认只玩《铸基者》。勾选「企业扩展」后，先选合作企业，入场后再从七张角色牌中保留五张。勾选「感染者」会同时开启企业扩展，增加企业家和八选五。'],
         ['选择起点','点击高亮的绿色罗盘，选择城市停靠点和事件奖励。三、四人局若从 B-01 出发，额外获得三种普通资源各 2 个。','explore'],
         ['每回合暗选一张','基础版每人起手都是雷蛇、极境、德克萨斯、坎诺特和锡人。每回合各从自己手里选 1 张盖放，允许选同一角色。头像和手牌互不影响。','first'],
         ['翻牌与回收','先手可发动策略和计谋两项效果，其他人可选一项。用完的牌进弃牌区。整回合不翻牌，收尾时收回盖牌和所有弃牌。手牌用空，下次选牌前收回弃牌。'],
@@ -256,37 +276,43 @@
         ['探索','从城市出发，按可行航道支付路费，翻开事件并放置自己的影响力。','explore'],
         ['城市移动','支付 3 源石移至相邻的可用地点，清除经过航道与终点上的对手影响力。出发点尝试留下自己的影响力。','move'],
         ['建设','选择供应区设施，支付卡牌费用，再选一个城市空格。部分设施也能只用金券购买。','build'],
-        ['特殊行动','先用设施组成样式并宣告，之后可发动对应的特殊行动。单个设施只能用于宣告一次。','style']
+        ['特殊行动','用不同设施可以重复宣告同一样式并得分。每个设施只能参与一次宣告，同一样式的特殊行动每回合只能用一次。','style'],
+        ['路费结算','先决定采集哪些资源点。能花的金券以采集开始时为准，这一阶段收到的路费留到采集结束后再用。','cash']
       ],
       [
         ['区域归属','一个影响力标记计 1，停靠的城市计 2。区块内唯一领先的玩家获得对应分数，并列领先无人得分。','deploy'],
         ['资源换分','每 9 源岩、8 源石、6 异铁和每 1 至纯源石各计 1 分。各类单独结算，不足一组的部分舍去。','pure'],
         ['胜负','总分最高者获胜。同分依次比较剩余金券、至纯源石，仍相同则并列获胜。','score'],
         ['读图方法','A-01 等方牌是资源点，A1 等小牌是航道。节点旁的编号与棋子颜色对应玩家。点击标记看详情，在「区块控制」中展开计分预览。'],
-        ['单机提示','需要思路时点灯泡查看推荐操作，是否执行由你决定。菜单里可以查看行动记录或撤回上一步。']
+        ['电脑难度','每席可以单独设定。入门多看眼前收益，标准兼顾收入和建设，困难会规划样式并争夺区块。三档按同样的规则出牌、付费和计分。'],
+        ['单机提示','需要思路时点灯泡查看推荐操作，是否执行由你决定。菜单里可以查看行动记录或撤回上一步。'],
+        ['鼠标和键盘','可拖动部署、调度、探索或移动到地图预览。按 M 看地图、H 看手牌、B 看供应、C 看城市、P 看玩家、L 看记录。盖牌时可在手牌页按数字选牌，再确认。']
       ],
       [
-        ['开一桌','在客户端的局域网页面创建房间，设置真人和电脑席位，开放局域网。同一可信网络的朋友可搜索、输入地址或扫码。','first'],
+        ['开一桌','在局域网页面创建房间，选好拓荒计划、真人和电脑席位。开放局域网后，同一可信网络的朋友可搜索、输入地址或扫码。','first'],
+        ['开局前确认','在大厅点「拓荒计划」查看本桌规则。房主调整扩展并确认后，其他玩家需要重新准备。开局后计划锁定。'],
         ['先组桌，再开始','单机局始终独立。朋友只能在联机大厅入座。开局后不再邀请新玩家，也不能替换电脑席位。'],
         ['开始','所有真人入座并准备后，由房主开始。每个人只看自己的盖牌和手牌。房主需保持游戏运行。'],
         ['中断后','在联机大厅恢复原房间，允许原玩家重连。访客请用原来的设备、地址和浏览器返回。掉线的座位可交给电脑，稍后取回。'],
         ['首次连接','在 Windows 防火墙提示中只为信任的专用网络允许游戏。双方应连接同一个路由器，访客 Wi-Fi 可能会隔离设备。']
       ]
     ];
+    if(F.enterprise)chapters.push(F.enterprise.guide);
+    if(F.infected)chapters.push(F.infected.guide);
     const teach=F.pages.briefing&&S.screen==='home'?btn('briefing','','首局教学','plain'):
       S.mode==='solo'&&S.screen==='game'&&!S.v.results?btn('teach','',S.teaching?'关闭引导':'开启引导','plain'):'';
-    return dialog('玩法指南',tabs('guide',{0:'一局流程',1:'六种行动',2:'结算与读图',3:'局域网'},S.guide,'guide-tabs')+`<div class="guide-list">${chapters[S.guide].map(x=>block(...x)).join('')}</div>`,btn('gallery','',icon('cards')+'原牌图鉴','plain')+teach+btn('dismiss','','明白了','gold'),'guide');
+    return dialog('玩法指南',tabs('guide',{0:'一局流程',1:'六种行动',2:'结算与读图',3:'局域网',...(F.enterprise?{4:'企业扩展'}:{}),...(F.infected?{5:'感染者'}:{})},S.guide,'guide-tabs')+`<div class="guide-list">${(chapters[S.guide]||chapters[0]).map(x=>block(...x)).join('')}</div>`,(S.guide===5&&F.infected?btn('incBook',11,icon('cards')+'感染者原牌','plain'):btn('gallery','',icon('cards')+'原牌图鉴','plain'))+teach+btn('dismiss','','明白了','gold'),'guide');
   };
   F.dialogs.pause=()=>{
     const p=S.v;
     const item=(k,cmd,t,disabled=false,v='')=>btn(cmd,v,icon(k)+t,'plain',disabled);
-    return dialog('对局菜单',`<div class="pause-meta">${info('进度',`第 ${p.round} 回合`)}${info('模式',S.mode==='solo'?`${p.players.length} 人 · 单机`:'局域网')}${info('存档',S.mode==='lan'?'房主保存':S.saved?'已自动保存':'临时进度')}</div><div class="pause-grid">
+    return dialog('对局菜单',`<div class="pause-meta">${info('进度',`第 ${p.round} 回合`)}${info('模式',S.practice?'实操练习':S.mode==='solo'?`${p.players.length} 人 · 单机`:'局域网')}${info('存档',S.practice?'仅记录通关':S.mode==='lan'?'房主保存':S.saved?'已自动保存':'临时进度')}</div><div class="pause-grid">
       ${item('book','help','玩法指南')}${item('gear','open','设置',false,'settings')}${item('log','sheet','行动记录',false,'log')}
-      ${S.mode==='solo'?item('load','undo','撤回上一步',!S.previous):item('lan','manage','房间管理')}
+      ${S.practice?item('load','practiceRetry','重新练习'):S.mode==='solo'?item('load','undo','撤回上一步',!S.previous):item('lan','manage','房间管理')}
       ${S.mode==='solo'&&p.phase!=='end'?item('book','teach',S.teaching?'关闭规则引导':'开启规则引导'):''}
       ${S.lastReplay&&F.playback?item('play','replayLast','回看对手行动'):''}
       ${S.platform==='windows'&&!S.remote?item('exit','quit','退出游戏'):''}
-    </div>`,btn('exitMatch','',S.mode==='solo'?(S.saved?'保存并返回':'返回主菜单'):'离开房间','plain')+btn('dismiss','','继续对局','gold'),'compact');
+    </div>`,btn('exitMatch','',S.practice?'返回选关':S.mode==='solo'?(S.saved?'保存并返回':'返回主菜单'):'离开房间','plain')+btn('dismiss','','继续对局','gold'),'compact');
   };
   H.manage=()=>{S.modal=null;F.overlay();return F.lan.manage()};
   const previousDismiss=H.dismiss;
@@ -297,6 +323,7 @@
   H.back=()=>{
     if(S.modal){H.dismiss();return true}
     if(S.replay){H.replaySkip();return true}
+    if(S.screen==='practice'||S.practice)return F.practice.back();
     if(S.screen==='register')return false;
     if(S.screen==='briefing'){H.home();return true}
     if(S.screen==='game'){F.gameBack();return true}

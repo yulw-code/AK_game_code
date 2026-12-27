@@ -15,6 +15,9 @@ const scripts = ["core/data.js", "core/engine.js", "vendor/qrcode.js", "kit.js",
   file, source: fs.readFileSync(path.join(__dirname, "..", file), "utf8")
 }));
 const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+const full = Array.from(fs.readFileSync(path.join(__dirname,"..","index.html"),"utf8")
+  .matchAll(/<script defer src="([^"]+)"/g),m=>m[1]).filter(file=>file!=="app.js")
+  .map(file=>({file,source:fs.readFileSync(path.join(__dirname,"..",file),"utf8")}));
 const seed = 971317;
 
 async function launch(t) {
@@ -39,7 +42,7 @@ async function launch(t) {
     readRoom: () => JSON.parse(fs.readFileSync(path.join(dataDir, "room.json"), "utf8")).room};
 }
 
-function client(url, storage = new Map([["nomad.v1.profile", JSON.stringify({name:"联机测试", avatar:0, color:0})]])) {
+function client(url, storage = new Map([["nomad.v1.profile", JSON.stringify({name:"联机测试", avatar:0, color:0})]]), allModules=false) {
   const location = new URL(url);
   const visits = [];
   location.assign = destination => visits.push(destination);
@@ -107,7 +110,7 @@ function client(url, storage = new Map([["nomad.v1.profile", JSON.stringify({nam
     }
   });
   sandbox.window = sandbox;
-  for (const {file, source} of scripts) vm.runInContext(source, sandbox, {filename: file});
+  for (const {file, source} of allModules ? full : scripts) vm.runInContext(source, sandbox, {filename: file});
   const F = sandbox.FrontierUI;
   const {S, handlers: h, lan} = F;
   function boot() {
@@ -600,4 +603,149 @@ test("单机对局中不出现联机入口，旧事件不能提交或修改单�
   assert.ok(!owner.S.room);
   assert.deepEqual(saved(), original);
   assert.deepEqual(JSON.parse(JSON.stringify(owner.S.local)), original);
+});
+for(const infected of [false,true]) test(infected?"感染者联机从真人逆选、八选五到八回合结算，两端抉择和计分一致":"同名朋友与两档电脑完成企业局，准备页能改难度，实装页面可选牌、回放并结算", {timeout:120000}, async t=>{
+  const server=await launch(t);
+  const owner=client(server.url,undefined,true);
+  const guest=client("http://127.0.0.2:"+server.port+"/",undefined,true);
+  await owner.boot();
+  await owner.click("lan");await owner.click("lnNew");await owner.click("lnSize","4");
+  await owner.click("lnEdition",infected?"infected":"enterprise");
+  await owner.click("lnLevel","1:easy");await owner.click("lnLevel","2:normal");
+  assert.match(owner.elements.root.innerHTML,/熟悉规则/);
+  assert.match(owner.elements.root.innerHTML,/均衡发展/);
+  await owner.click("lnToggleDraft");await owner.click("lnCreate");
+  assert.equal(owner.S.room.enterprise,true);
+  await owner.click("lnSeat","3");
+  assert.match(owner.elements.overlay.innerHTML,/争夺区块/);
+  await owner.click("lnAssign","hard");
+  assert.equal(owner.S.room.seats[2].difficulty,"easy");
+  assert.equal(owner.S.room.seats[3].difficulty,"hard");
+  await guest.boot();await guest.click("lnEnter");await guest.click("lnReady","1");
+  await owner.h.lnRetry();
+  for(const page of [owner,guest]){
+    page.S.prefs.playback="manual";
+    assert.match(page.elements.root.innerHTML,/入门电脑/);
+    assert.match(page.elements.root.innerHTML,/困难电脑/);
+  }
+  await owner.click("lnStart");await guest.h.lnRetry();
+  const players=Array.from(owner.S.room.seats,p=>({name:p.name,avatar:p.avatar,color:p.color,difficulty:p.difficulty,bot:p.bot}));
+  assert.equal(players[0].name,players[1].name);
+  const decisions=[[],[]],clients=[owner,guest],replayed=[false,false],drafted=[0,0];
+  function view(page,i){
+    if(page.S.replay){
+      assert.match(page.elements.root.innerHTML,/对手行动/);
+      if(page.S.replay.frames.some(f=>f.seat===1-i))replayed[i]=true;
+      page.h.replaySkip();
+    }
+    assert.doesNotMatch(page.elements.root.innerHTML,/undefined|NaN|\[object Object\]|lnQR|lnInvite/);
+  }
+  let oracle=core.advanceBots(core.create({players,seed,enterprise:true,infected}));
+  if(infected)for(const page of clients){
+    assert.equal(page.S.room.infected,true);
+    assert.equal(page.S.v.step,"founder");assert.equal(page.S.v.actor,1);
+  }
+  let rev=owner.S.room.rev, actions=0;
+  while(oracle.phase!=="end"){
+    assert.ok(++actions<1000);
+    const choices=clients.map((_,i)=>core.suggest(oracle,i));
+    const i=choices.findIndex(Boolean);
+    assert.ok(i>=0);
+    const page=clients[i], next=choices[i].id;
+    if(page.S.room.rev!==rev)await page.h.lnRetry();
+    view(page,i);
+    assert.equal(page.S.v.phase,oracle.phase);
+    assert.equal(page.S.room.rev,rev);
+    const v=page.S.v;
+    const choice=v.options.find(o=>o.id===next);
+    assert.ok(choice,v.step+" has "+next);
+    if(choice.kind==="draft"){
+      drafted[i]++;assert.equal(v.hand.length,infected?8:7);
+      assert.equal(v.players[1-i].hand,undefined);
+    }
+    if(choice.kind==="decision")decisions[i].push(v.round);
+    const available=action=>page.elements.root.innerHTML.includes('data-do="'+action+'" data-v="'+next+'"');
+    if(!available("commit")&&!available("pick"))await page.click("moreActions");
+    if(!available("commit")&&available("pick"))await page.click("pick",next);
+    assert.ok(available("commit"),"seat "+i+" "+v.phase+" / "+v.step+" "+choice.kind+" "+next);
+    await page.click("commit",next);
+    assert.equal(page.S.room.rev,++rev,page.elements.toasts.textContent);
+    oracle=core.advanceBots(core.act(oracle,i,{id:next}));
+  }
+  for(const [i,page] of clients.entries()){
+    await page.h.lnRetry();view(page,i);
+    assert.equal(page.S.sheet,"results");
+    assert.match(page.elements.root.innerHTML,/终局计分/);
+    assert.deepEqual(JSON.parse(JSON.stringify(page.S.v.results)),oracle.results);
+  }
+  assert.deepEqual(replayed,[true,true]);
+  assert.deepEqual(drafted,infected?[3,3]:[2,2]);
+  if(infected)assert.deepEqual(decisions,[[1,3,5,7],[1,3,5,7]]);
+  assert.equal(oracle.round,8);
+});
+test("拓荒计划只允许房主在大厅修改，取消保留准备，确认后双方按同一计划开局", async t=>{
+  const server=await launch(t);
+  const owner=client(server.url,undefined,true);
+  const guest=client("http://127.0.0.2:"+server.port+"/",undefined,true);
+  const planCards=(html,op,enabled,readonly=false)=>{
+    const cards=html.match(/<button role="checkbox"[^>]*>/g)||[];
+    assert.equal(cards.length,3);
+    for(const [i,id] of ["base","enterprise","infected"].entries()){
+      assert.ok(cards[i].includes(`data-do="${op}" data-v="${id}"`));
+      assert.ok(cards[i].includes(`aria-checked="${i===0||i===1&&enabled}"`));
+      assert.equal(/\sdisabled\b/.test(cards[i]),i===0||readonly);
+    }
+  };
+  const root=page=>page.elements.root.innerHTML;
+  const modal=page=>page.elements.overlay.innerHTML;
+  await owner.boot();await owner.click("lan");await owner.click("lnNew");
+  planCards(root(owner),"lnEdition",false);
+  await owner.click("lnEdition","enterprise");await owner.click("lnSize","2");
+  planCards(root(owner),"lnEdition",true);
+  await owner.click("lnEdition","enterprise");
+  await owner.click("lnToggleDraft");await owner.click("lnCreate");
+  await guest.boot();await guest.click("lnEnter");await guest.click("lnReady","1");
+  await owner.h.lnRetry();
+  assert.equal(owner.S.room.seats[1].ready,true);
+  await owner.click("lnPlan");
+  planCards(modal(owner),"lnPlanToggle",false);
+  assert.match(modal(owner),/其他玩家需要重新准备/);
+  await owner.click("lnPlanToggle","enterprise");
+  await owner.click("dismiss");
+  assert.equal(owner.S.room.seats[1].ready,true);
+  assert.equal(!!owner.S.room.enterprise,false);
+  assert.ok(!ops(owner).includes("plan"));
+  await guest.click("lnPlan");
+  planCards(modal(guest),"lnPlanToggle",false,true);
+  await guest.h.lnPlanToggle("enterprise");await guest.h.lnPlanSave();
+  assert.ok(!ops(guest).includes("plan"));
+  await owner.click("lnPlan");
+  await owner.click("lnPlanToggle","enterprise");
+  planCards(modal(owner),"lnPlanToggle",true);
+  owner.dropNext("plan");
+  await owner.click("lnPlanSave");
+  const attempts=owner.writes.filter(r=>r.op==="plan");
+  assert.equal(attempts.length,2);
+  assert.equal(attempts[0].id,attempts[1].id);
+  assert.ok(!owner.S.modal);
+  assert.equal(owner.S.room.enterprise,true);
+  assert.ok(owner.S.room.planRev>0);
+  const rev=owner.S.room.planRev;
+  await guest.h.lnRetry();
+  planCards(modal(guest),"lnPlanToggle",true,true);
+  assert.doesNotMatch(modal(guest),/lnPlanSave/);
+  await guest.click("dismiss");
+  for(const page of [owner,guest]){
+    assert.match(root(page),/铸基者 ＋ 企业扩展/);
+    assert.equal(page.S.room.seats[1].ready,false);
+  }
+  await guest.click("lnReady","1");
+  assert.equal(guest.writes.at(-1).planRev,rev);
+  await owner.h.lnRetry();await owner.click("lnStart");await guest.h.lnRetry();
+  assert.equal(owner.writes.at(-1).planRev,rev);
+  for(const page of [owner,guest]){
+    assert.equal(page.S.v.phase,"company");
+    assert.doesNotMatch(root(page),/data-do="lnPlan/);
+    page.h.lnPlan();assert.notEqual(page.S.modal,"lnPlan");
+  }
 });

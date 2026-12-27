@@ -409,3 +409,46 @@
   .ln-page[aria-busy=true] .ln-ribbon::after{animation:ln-sending .85s ease-in-out infinite alternate}
   @keyframes ln-sending{to{opacity:.23}}
 }
+@media (orientation:landscape) and (min-height:651px) and (max-height:820px){
+  .ln-scroll:has(.ln-creation){padding-block:2.3vh 3vh}
+  .ln-creation .ln-content{padding-block:2.3vh}
+  .ln-creation .ln-create-fields{margin-bottom:1.35vh}
+  .ln-creation .ln-config-seat{padding-block:.85vh}
+  .ln-creation .ln-actions{margin-top:1.65vh}
+}
+@media (orientation:landscape) and (min-width:590px) and (max-height:650px){
+  .ln-scroll:has(.ln-creation){padding-block:11px 14px}
+  .ln-single.ln-creation{width:100%;max-width:950px}
+  .ln-creation .ln-content{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);column-gap:clamp(14px,2vw,32px);row-gap:11px;padding:clamp(12px,2vw,24px)}
+  .ln-creation .ln-content>*{min-width:0}
+  .ln-creation .ln-create-fields{grid-template-columns:1fr;gap:12px;margin:0}
+  .ln-creation .ln-create-fields>div{display:flex;align-items:center;justify-content:space-between;gap:7px}
+  .ln-creation .ln-create-fields .ln-tabs{margin:0}
+  .ln-creation .ln-config{grid-column:2;grid-row:1/4;align-self:start}
+  .ln-creation .ln-config-seat{gap:8px;padding-block:8px}
+  .ln-creation .ln-config-seat .ln-tabs{flex:1;max-width:315px}
+  .ln-creation .ln-config-seat .ln-tabs button{min-width:0;padding-inline:6px}
+  .ln-creation .ln-approach{display:none}
+  .ln-creation .ln-privacy{padding-top:6px;gap:6px}
+  .ln-creation .ln-switch{padding-inline:0}
+  .ln-creation .ln-content>.ln-warn,.ln-creation .ln-actions{grid-column:1/-1;margin:0}
+  .ln-creation .ln-actions .ln-btn{min-width:119px}
+}
+@media (orientation:landscape) and (min-width:590px) and (max-height:500px){
+  .ln-creation .ln-content{padding:10px 13px;gap:6px 14px;font-size:13px}
+  .ln-creation .ln-create-fields{gap:5px}
+  .ln-creation .ln-create-fields label{display:grid;gap:6px;grid-template-columns:auto minmax(0,1fr);align-items:center}
+  .ln-creation .ln-create-fields input{margin:0}
+  .ln-creation .ln-create-fields .ln-tabs button{min-width:44px}
+  .ln-creation .ln-config-seat{padding-block:4px;gap:6px}
+  .ln-creation .ln-config-seat .ln-tabs button{font-size:12px;padding-inline:3px;min-height:29px}
+  .ln-creation .ln-config-seat>b .icon{display:none}
+  .ln-creation .ln-privacy .ln-note{margin-top:3px}
+  .ln-creation .ln-privacy .ln-switch{gap:4px}
+  .ln-creation .ln-actions .gold{flex:none;min-width:158px}
+}
+@media (orientation:landscape) and (min-width:590px) and (max-width:740px) and (max-height:650px){
+  .ln-creation .ln-config-seat>b{display:none}
+  .ln-creation .ln-config-seat .ln-tabs{flex:1}
+  .ln-creation .ln-tabs .ai-meter{display:none}
+}

@@ -34,6 +34,8 @@ def encoded(text):
 
 class MigrationTests(unittest.TestCase):
     def setUp(self):
+        # A fresh checkout has no ignored scratch directory yet.
+        (legacy.PROJECT / "tmp").mkdir(exist_ok=True)
         scratch = legacy.project_directory("tmp")
         tmp = tempfile.TemporaryDirectory(prefix="frontier-synthetic-", dir=scratch)
         self.addCleanup(tmp.cleanup)

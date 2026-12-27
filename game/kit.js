@@ -5,7 +5,13 @@
   const names = {...FrontierData.names,score:'分数',deploy:'部署',shift:'调度',build:'建设',move:'城市移动',style:'城市样式',special:'特殊行动',explore:'探索',first:'起始玩家'};
   const colors = ['#338dda','#e24332','#f5bd26','#2ea576','#a571d0','#16b8b1'];
   const colorNames = ['蓝','红','黄','绿','紫','青'];
-  const levels = {open:'等待玩家',easy:'新手',normal:'标准',hard:'困难'};
+  const levels = {open:'等待玩家',easy:'入门',normal:'标准',hard:'困难'};
+  const tactics = {
+    easy:{short:'熟悉规则',detail:'看重眼前收益，选择更随性，方便你熟悉地图和手牌。'},
+    normal:{short:'均衡发展',detail:'兼顾收入和建设，最后两回合会争夺区块。'},
+    hard:{short:'争夺区块',detail:'会规划城市样式，计算移城得失，争夺领先者的区块。'}
+  };
+  const grade = k=>`<span aria-hidden="true" class="ai-meter grade-${k}"><i></i><i></i><i></i></span>`;
   const get = (key,fallback=null)=>{
     try {return JSON.parse(localStorage.getItem("nomad.v1."+key))??fallback} catch {return fallback}
   };
@@ -31,6 +37,7 @@
     play:'M6 3v18l15-9z', next:'M3 12h17m-6-6 6 6-6 6',back:'M21 12H4l6-6m-6 6 6 6',
     close:'M5 5l14 14M19 5 5 19', menu:'M3 5h18M3 12h18M3 19h18',
     tick:'m3 12 6 6L21 5', expand:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5',
+    lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
     down:'m5 9 7 7 7-7',plus:'M12 4v16M4 12h16',minus:'M4 12h16',
     edit:'m3 16 13-13 5 5-13 13H3zm11-11 5 5M12 21h9',
     lan:'M8 3h8v5H8zM2 16h8v5H2zm12 0h8v5h-8zM12 8v4m-6 4v-4h12v4',
@@ -81,6 +88,13 @@
     "smelter":["facility.png",623,700,[449,63,129,150],-90],
     "refinery":["facility.png",623,700,[128,531,132,150],-90],
     "camp":["facility.png",623,700,[128,63,129,150],-90],
+    "commerce":["styles-11.jpg",2400,1800,[717,477,147,59],0],
+    "outpost":["styles-11.jpg",2400,1800,[119,827,118,109],0],
+    "development":["styles-11.jpg",2400,1800,[100,1228,152,103],0],
+    "park":["styles-11.jpg",2400,1800,[747,1226,99,101],0],
+    "command":["styles-11.jpg",2400,1800,[1908,820,127,120],0],
+    "guard":["styles-11.jpg",2400,1800,[1921,1201,129,124],0],
+    "bureau":["partners.png",1000,11299,[750,7772,160,170],0],
     "support":["styles-11.jpg",2400,1800,[110,481,156,60],0],
     "relay":["styles-11.jpg",2400,1800,[1315,478,113,64],0],
     "military":["styles-11.jpg",2400,1800,[722,833,119,64],0],
@@ -130,7 +144,21 @@
     const [x,y]=faces[n]||faces[0];
     return crop('roles.jpg',2400,1800,[x-100,y-98,200,200],'face '+cls,faceNames[n]||faceNames[0],true);
   };
-  const roleArt = id => cards[id]?crop('roles.jpg',2400,1800,cards[id],'role-art',FrontierData.roles.find(r=>r.id===id).name):'';
+  const enterpriseArt={mountain:[12,54,566,398],mlynar:[647,56,551,399]};
+  const operators={
+    passenger:[69,140,515,358],kaltsit:[682,151,494,359],
+    dorothy:[1251,148,490,360],silverash:[1844,153,495,348],
+    eunectes:[20,903,535,401],w:[654,921,517,387],
+    mudrock:[1270,890,511,382],closure:[1870,890,514,385]
+  };
+  const roleArt = id =>{
+    const variant=F.infected?.roleArt(id);
+    if(variant)return variant;
+    const box=cards[id]||enterpriseArt[id]||operators[id];
+    if(!Array.isArray(box))return '';
+    const def=FrontierData.roles.find(r=>r.id===id)||FrontierData.enterpriseRoles?.find(r=>r.id===id)||window.FrontierOperators?.roles.find(r=>r.id===id);
+    return crop(operators[id]?'operators.jpg':'roles.jpg',2400,1800,box,'role-art',def?.name||'角色牌');
+  };
   const dot = (p,cls='')=>`<span class="player-dot ${cls}" style="--pc:${colors[p.color]}" title="${esc(p.name)} · ${colorNames[p.color]}">${p.seat+1}</span>`;
   const logo = `<img class="brand" src="assets/logo.png" alt="游城拓荒 · 铸基者">`;
   let toastTimer=0;
@@ -140,7 +168,7 @@
     $('toasts').classList.add('show');
     toastTimer=setTimeout(()=>$('toasts').classList.remove('show'),duration);
   }
-  const F = window.FrontierUI = {S,$,esc,btn,ib,icon,colors,colorNames,levels,mark,token,cost,names,face,roleArt,dot,crop,art,original,logo,toast,clean,get,set,
+  const F = window.FrontierUI = {S,$,esc,btn,ib,icon,colors,colorNames,levels,tactics,grade,mark,token,cost,names,face,roleArt,dot,crop,art,original,logo,toast,clean,get,set,
     faceNames,handlers:{},dialogs:{},pages:{}};
   F.dialog=(title,content,foot='',cls='',kicker='')=>`<div class="veil"><section class="dialog ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><div>${kicker?`<small>${esc(kicker)}</small>`:''}<h2>${esc(title)}</h2></div>${ib('close','关闭','dismiss')}</header><div class="dialog-body">${content}</div>${foot?`<footer>${foot}</footer>`:''}</section></div>`;
   F.ask = (title,body,yes,cb,critical=false)=>{

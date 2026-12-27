@@ -18,6 +18,15 @@
     ["tin", "锡人","建立威信","获得 1 分，可依次支付 12、15 金券，各获得 1 至纯源石。",
       "深谋远虑","收回弃牌区的所有角色牌。每收回一张可获得 5 金券或移动 1 个影响力。"]
   ].map(([id,name,strategyName,strategy,tacticName,tactic]) => ({id,name,strategyName,strategy,tacticName,tactic}));
+  // The two additional starting cards stay outside the five-card base set.
+  const enterpriseRoles = [
+    {id:"mountain",name:"山",strategyName:"开辟商路",
+      strategy:"将一条航道改为公路，移除其上所有影响力。失去影响力的玩家各得 1 分，你另得 1 分。",
+      tacticName:"商业网络",tactic:"支付 2 金券，提升一家企业的合作等级，再触发该企业的一项已解锁特效。"},
+    {id:"mlynar",name:"玛恩纳",strategyName:"公事公办",
+      strategy:"所有玩家提升同一家企业的合作等级。你再选择一家企业，触发一项已解锁特效。",
+      tacticName:"游说赞助",tactic:"提升一家企业的合作等级，获得源岩、源石、异铁各 1 个。"}
+  ];
   const tables = {
     2: {cash:[10,18], redFrom:6},
     3: {cash:[10,12,18], redFrom:5},
@@ -72,7 +81,7 @@
       ["R6", [15, 52], "E-03 F-03"],
       ["R7", [4, 43], "C-03 G-03"]
     ],
-    areas: {A:3,B:3,C:3,D:3,E:4,F:6,G:3,R:3}
+    areas: {A:3,B:3,C:3,D:3,E:4,F:4,G:3,R:3}
   };
   // Separate three-player layout. Blocked parts of the photograph are provisional.
   const three = {
@@ -95,7 +104,7 @@
       ["R4",[54,51],"D-03 B-03 E-01"], ["R5",[34,78],"C-03 E-01"],
       ["R6",[49,75],"C-02 E-01"], ["R7",[12,45],"E-03 F-02 F-03"]
     ],
-    areas: {A:3,B:3,C:3,D:3,E:4,F:6,R:3}
+    areas: {A:3,B:3,C:3,D:3,E:4,F:4,R:3}
   };
   const green = new Set(["A-01","A-02","B-01","B-02","C-01","G-01"]);
   const red = new Set(["E-02","E-03","F-01","F-02","F-03","G-04"]);
@@ -114,7 +123,7 @@
 
   const styles = [
     ["relay","物资中继站",2,["XY"],"宣告时获得源岩、源石、异铁各 1 个。",0],
-    ["military","军工化区域",2,["ZR"],"每有一名玩家宣告过这个样式，就能放置 1 个影响力，最多 3 个。",1],
+    ["military","军工化区域",2,["ZR"],"你每宣告过一次这个样式，就能放置 1 个影响力，最多 3 个。",1],
     ["support","动员配套体系",3,["YYR"],"替换 1 个影响力。",1],
     ["drive","复合动力系统",3,["Y.","RY"],"支付 1 源石及合计 3 个源岩或异铁。移动城市，在经过的航道增加 1 个影响力。",1],
     ["industry","源石工业中枢",6,["B..","RB.","YYR"],"支付 6 金券，获得 2 次额外主要行动。本轮不能使用角色牌。",1],
@@ -141,7 +150,7 @@
     [1, "camp", "简陋工程营","wild",-1,{rock:2,ore:1},8,"可立即追加一次建设，照常支付设施费用。",true,"construct"],
     [3, "works", "城邦工业区","yellow",2,{rock:4,ore:3,cash:2},24,"每有一种非多彩设施颜色，少付 1 源岩。",false,"discount"],
     [2, "administration", "城邦行政区","wild",3,{rock:3,ore:3,iron:3},30,"多彩设施，组成样式时可作为任意一种颜色。",true],
-    [2, "mercenary", "佣兵指挥部","red",1,{rock:2,iron:2,cash:4},18,"替换 1 个对手影响力，或放置 1 个自己的影响力。",false,"mercenary"],
+    [2, "mercenary", "佣兵指挥部","red",1,{rock:2,iron:2,cash:4},18,"替换任意玩家的 1 个影响力，或放置 1 个自己的影响力。",false,"mercenary"],
     // Original designs fill out the trial economy.
     [2, "shed", "前哨工坊","red",1,{rock:2},7,"获得 1 异铁。",false,"gain",{iron:1}],
     [2, "signal", "信号台","blue",1,{iron:1,cash:2},6,"放置 1 个影响力。",false,"radio"],
@@ -217,5 +226,5 @@
       x.rewards.every((reward,i)=>sameReward(reward,card.rewards[i])));
     return {sourceId:match?match.sourceId:null,trial:!match};
   }
-  return {names,tables,roles,styles,board,facilities,events,eventMeta,tower,extension};
+  return {names,tables,roles,enterpriseRoles,styles,board,facilities,events,eventMeta,tower,extension};
 });

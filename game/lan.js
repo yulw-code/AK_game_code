@@ -23,6 +23,7 @@
 
   // Keep private replies and first-join tickets out of UI state, links and logs.
   let token = "", remembered = null, pending = null;
+  let planEdit = null;
   let panel = "hub", ready = false, active = null, saved = null;
   let links = [], address = "", rooms = [], scanning = false, discoveryError = "";
   let draft, seatIndex = 0, qrCache = null;
@@ -100,17 +101,20 @@
     return r && typeof r.id === "string" && /^[a-f0-9]{16}$/.test(r.id) &&
       r.version === 1 && typeof r.name === "string" && [2,3,4].includes(r.size) &&
       Number.isSafeInteger(r.rev) && Number.isInteger(r.free) && r.free >= 0 && r.free < r.size &&
+      (!r.infected||r.infected===true&&r.enterprise===true) &&
       ["lobby","playing","end"].includes(r.phase) && typeof r.open === "boolean";
   }
   function brief(r) {
     if (!roomOK(r)) throw error("VERSION", "房间资料不兼容，请确认双方使用相同版本。");
     return {id:r.id, name:short(r.name), free:r.phase === "lobby" ? r.free : 0, phase:r.phase, open:r.open,
-      rev:r.rev, version:1, size:r.size, round:Number.isInteger(r.round) ? r.round : 0};
+      rev:r.rev, version:1, size:r.size, round:Number.isInteger(r.round) ? r.round : 0,
+      ...(Number.isSafeInteger(r.planRev)&&r.planRev>0?{planRev:r.planRev}:{}),
+      ...(r.enterprise===true?{enterprise:true}:{}),...(r.infected===true?{infected:true}:{})};
   }
   function summary(room) {
     const status = room.phase === "lobby" ? (room.free ? "空位 " + room.free : "已满座") :
       room.phase === "end" ? "已结算" : "第 " + room.round + " 回合";
-    return room.size + " 人桌 · " + status;
+    return (F.plans?.name(room)||"铸基者")+" · "+room.size + " 人桌 · " + status;
   }
   const hasSeat = r => r?.open && r.free > 0 && r.phase === "lobby";
   const waiting = new Map();
@@ -226,7 +230,7 @@
   function reset() {
     invalidate();
     $("ln-offline")?.remove();
-    token = ""; pending = null; links = []; qrCache = null; failures = 0;
+    token = ""; pending = null; planEdit = null; links = []; qrCache = null; failures = 0;
     S.room = null; S.me = null;
     if (S.mode === "lan") {
       S.v = null; S.pick = null; S.group = ""; S.sheet = ""; S.focus = null;
@@ -299,7 +303,9 @@
     } else if (panel !== "lobby" || S.screen !== "lan") {
       panel = "lobby"; F.go("lan");
     } else if (changed || presence || restored || oldLinks !== links.join()) repaint();
-    if (restored) toast("连接已恢复");
+    if (prev && !game && index>0 && prev.id===room.id && (prev.planRev||0)!==(room.planRev||0)) {
+      toast("房主调整了拓荒计划，请查看后重新准备。",5200);
+    } else if (restored) toast("连接已恢复");
   }
 
   function disconnected(err) {
@@ -468,7 +474,7 @@
         refresh = !!token;
         recheck = !token;
       } else refresh = true;
-      toast(e.code === "STALE" ? "牌桌已更新，请按新局面重新选择。" : msg, 4000);
+      toast(e.code === "STALE" ? (["plan","ready","start"].includes(op)?"拓荒计划已更新，请先核对当前选择。":"牌桌已更新，请按新局面重新选择。") : msg, 4000);
       return false;
     } finally {
       setBusy(false);
@@ -701,10 +707,10 @@
     const {size, open, name} = draft;
     const seats = draft.levels.slice(0,size-1).map((level,i)=>`<div class="ln-config-seat">
       <span class="ln-seat-no">${seatNumber(i+1)}</span>
-      <b>${level === "open" ? icon("people")+"真人" : icon("bot")+"电脑"}</b>
-      <div class="ln-tabs" role="group" aria-label="席位 ${i+2}">${modes.map(m=>choice("Level",i+":"+m,m === "open" ? "真人" : levels[m],level===m)).join("")}</div>
+      <b>${level === "open" ? icon("people")+"真人" : icon("bot")+"电脑"+(F.tactics?`<small class="ln-approach">${F.tactics[level].short}</small>`:"")}</b>
+      <div class="ln-tabs" role="group" aria-label="席位 ${i+2} · 真人或电脑难度">${modes.map(m=>btn("lnLevel",i+":"+m,m==="open"?"真人":(F.grade?.(m)||"")+levels[m],level===m?"ln-on":"",false,m==="open"?"预留真人席位":levels[m]+"电脑　"+(F.tactics?.[m]?.detail||""),level===m)).join("")}</div>
     </div>`).join("");
-    const content = `<div class="ln-create-fields">
+    const content = `${F.plans?F.plans.panel(draft,"lnEdition"):''}<div class="ln-create-fields">
       <label>房间名<input id="ln-name" maxlength="32" autocomplete="off" placeholder="${esc(me().name)}的房间" value="${esc(name)}"></label>
       <div><b>对局人数</b><div class="ln-tabs" role="group" aria-label="对局人数">${[2,3,4].map(n=>choice("Size",n,n+" 人",size===n)).join("")}</div></div>
       </div>
@@ -712,12 +718,12 @@
         <div class="ln-config-seat"><span class="ln-seat-no">01</span>${identity(true)}<span>房主 · 你</span></div>${seats}
       </div>
       <div class="ln-inline ln-privacy"><div><b>开放局域网</b>
-        ${note(open ? "同一网络内的玩家可发现此桌，请只在可信网络开放。" : "暂不对外开放，开局前可在大厅邀请朋友。")}</div>
+        ${note(open ? "同网可见，仅在可信网络开放。" : "可稍后在大厅开放。")}</div>
         ${btn("lnToggleDraft","",open ? "开放" : "关闭","ln-switch"+(open ? " ln-on" : ""),false,"创建时开放局域网").replace("<button ",`<button aria-pressed="${open}" `)}
       </div>
       ${note(problem,true)}
       <div class="ln-actions">${action("Back","","返回","plain")}${action("Create","plus",open ? "创建并开放" : "创建房间","gold")}</div>`;
-    return `<div class="ln-layout ln-single">${paper("安排席位",content,"<small>基础版 · 8 回合</small>")}</div>`;
+    return `<div class="ln-layout ln-single ln-creation${F.plans?' with-plan':''}">${paper("安排席位",content,"<small>"+(F.plans?F.plans.name(draft):"铸基者")+" · 8 回合</small>")}</div>`;
   }
   function seatStatus(p) {
     if (p.kind === "open") return "等待入座";
@@ -772,7 +778,8 @@
       `<small>${room.size-room.free} / ${room.size} 人</small>`)}
       <section class="ln-side"><div class="ln-inline"><h2>${room.size} 人桌</h2>
         <span class="ln-state${room.open && !failures ? " ln-active" : ""}">${failures ? "重连中" : room.open ? "局域网开放" : "仅本机"}</span></div>
-        ${note((room.size===2 ? "双人变体" : room.size+" 人地图")+" · 8 回合 · 第 "+(8-room.size)+" 回合开放红区")}
+        ${F.plans?btn("lnPlan","",`<span><small>拓荒计划</small><b>${F.plans.name(room)}</b></span><span>${own?"调整":"查看"}${icon(own?"edit":"next")}</span>`,"ln-plan",false,own?"调整拓荒计划":"查看拓荒计划"):""}
+        ${note((F.plans?.hand(room)||"固定五张起手")+" · "+(room.size===2 ? "双人变体" : room.size+" 人地图")+" · 8 回合 · 第 "+(8-room.size)+" 回合开放红区")}
         ${own ? lobbyInvite() : `<div class="ln-invite"><h3>已入座</h3>${note("准备后等待房主开始。断线时请使用同一设备、浏览器和地址重连。")}</div>`}
         ${note(own ? "本机自动保存。联机时请让游戏保持在前台。" : "进度由房主保存。")}
       </section></div>`;
@@ -813,7 +820,7 @@
       s.reserved ? "原玩家仍可用同一设备重连。你也可以将控制权交还给对方。" :
       s.bot ? "本局可以调整此席的电脑难度。" : "交给电脑后将保留原玩家的身份和席位。";
     return F.dialog("席位 "+seatNumber(seatIndex)+" · "+s.name,
-      note(seatStatus(s))+`<div class="ln-options">${items}</div>`+note(explain),
+      note(seatStatus(s))+`<div class="ln-options">${items}</div>`+(F.tactics?note(Object.entries(F.tactics).map(([k,v])=>levels[k]+" · "+v.short).join("　")):"")+note(explain),
       action("Parent","back","返回")+(s.reserved ? action("Reclaim","people","交还控制","gold",!!failures,seatIndex) : ""),
       "compact ln-modal");
   };
@@ -899,6 +906,39 @@
     const p = room.seats[seat];
     F.ask("交还控制",p.name+(p.online ? " 将继续操作这个席位。" : " 当前离线。交还后，轮到该席时需等待玩家重连。"),"交还控制",run);
   }
+  function openPlan() {
+    if (!F.plans || !token || S.screen!=="lan" || panel!=="lobby" || S.room?.phase!=="lobby" || busy) return;
+    planEdit={id:S.room.id,rev:S.room.planRev||0,options:F.plans.read(S.room)};
+    F.open("lnPlan");
+  }
+  const editingPlan=()=>S.modal==="lnPlan" && inLobby() && planEdit?.id===S.room.id &&
+    planEdit.rev===(S.room.planRev||0) && !failures && !busy;
+  function togglePlan(id) {
+    if (!editingPlan() || !F.plans.toggle(planEdit.options,id)) return;
+    F.overlay();F.plans.focus("lnPlanToggle",id);
+  }
+  async function savePlan() {
+    if (!editingPlan() || F.plans.same(planEdit.options,S.room)) return;
+    const desired=F.plans.read(planEdit.options);
+    const ok=await write({op:"plan",...desired,planRev:planEdit.rev});
+    if(ok){
+      planEdit=null;
+      if(S.modal==="lnPlan")F.open(null);
+      toast("拓荒计划已更新 · "+F.plans.name(desired));
+    }else if(S.modal==="lnPlan" && planEdit?.rev!==(S.room?.planRev||0))F.open(null);
+    return ok;
+  }
+  F.dialogs.lnPlan=()=>{
+    const editable=host()&&planEdit?.id===S.room.id&&planEdit.rev===(S.room.planRev||0);
+    const config=editable?planEdit.options:S.room;
+    const changed=editable&&!F.plans.same(config,S.room);
+    const guests=S.room.seats.some(p=>p.kind==="guest");
+    const line=editable?(guests?"调整后，其他玩家需要重新准备。":"开局后将锁定这份计划。"):"请核对房主选择的扩展，再返回大厅准备。";
+    const foot=btn("dismiss","",editable?"取消":"知道了",editable?"plain":"gold")+
+      (editable?btn("lnPlanSave","","确定调整","gold",!changed||!!failures):"");
+    return F.dialog("拓荒计划",F.plans.panel(config,"lnPlanToggle",{readonly:!editable,dialog:true})+note(line),
+      foot,"ln-modal plan-dialog",S.room.name);
+  };
   function makeRoom() {
     if (busy || !ready || S.remote || active || token || S.room || S.screen!=="lan" || panel!=="create" || !draft) return;
     const roomName = ($("ln-name")?.value ?? draft.name).trim();
@@ -906,6 +946,8 @@
       toast("房间名最多 32 个字，请勿使用尖括号或控制字符。"); return;
     }
     const body = {op:"create",profile:me(),name:roomName,size:draft.size,open:draft.open,
+      ...(draft.enterprise?{enterprise:true}:{}),
+      ...(draft.enterprise&&draft.infected?{infected:true}:{}),
       levels:draft.levels.slice(0,draft.size-1)};
     const create = () => S.screen === "lan" && panel === "create" && !active && !token && write(body);
     if (!saved) return create();
@@ -943,11 +985,17 @@
     lnNew:()=>{
       if (!atHub() || active) return;
       invalidate();
-      draft = {name:"",size:[2,3,4].includes(S.size) ? S.size : 2,levels:["open","normal","normal"],open:false};
+      draft = {name:"",size:[2,3,4].includes(S.size) ? S.size : 2,levels:["open","normal","normal"],open:false,...F.plans?.read()};
       panel = "create"; problem = ""; F.go("lan");
     },
     lnResume:resume,
     lnToggleDraft:()=>{if (draft && panel === "create") {draft.open=!draft.open;repaint();}},
+    lnEdition:v=>{
+      if (draft && panel==="create" && S.screen==="lan" && !S.modal && !busy && F.plans?.toggle(draft,v)){
+        repaint(); F.plans.focus("lnEdition",v);
+      }
+    },
+    lnPlan:openPlan, lnPlanToggle:togglePlan, lnPlanSave:savePlan,
     lnSize:v=>{if (draft && panel === "create" && [2,3,4].includes(+v)) {draft.size=+v;repaint();}},
     lnLevel:v=>{
       if (!draft || panel !== "create") return;
@@ -962,8 +1010,8 @@
     lnQR:v=>hostAction(()=>{
       if (inLobby() && S.room.open && links[+v]) {qrIndex=+v;F.open("lnQR");}
     }),
-    lnStart:()=>hostAction(()=>inLobby() && write({op:"start"})),
-    lnReady:v=>token && !host() && S.room.phase==="lobby" && write({op:"ready",ready:v==="1"})
+    lnStart:()=>hostAction(()=>inLobby() && !S.modal && write({op:"start",planRev:S.room.planRev||0})),
+    lnReady:v=>token && !host() && S.room.phase==="lobby" && !S.modal && write({op:"ready",ready:v==="1",planRev:S.room.planRev||0})
   });
   document.addEventListener("input",({target})=>{
     if (target.id === "ln-name" && draft) draft.name = target.value;

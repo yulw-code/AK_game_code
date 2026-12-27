@@ -53,7 +53,7 @@ async function pc(t) {
 }
 
 function androidScript() {
-  const scripts = ["core/data.js", "core/engine.js", "host/session.js", "android/engine.js"];
+const scripts = ["core/data.js", "core/companies.js", "core/operators.js", "core/enterprise-cards.js", "core/infected.js", "core/engine.js", "host/session.js", "android/engine.js"];
   let sandbox, saved = null;
   function restart() {
     sandbox = vm.createContext({});
@@ -79,12 +79,13 @@ function androidScript() {
   };
 }
 
-async function playGame(t, transport, size, humanCount) {
+async function playGame(t, transport, size, humanCount, enterprise=false) {
   const {call, save} = transport;
   const levels = Array.from({length: size - 1}, (_, n) =>
     n + 1 < humanCount ? "open" : n % 2 ? "hard" : "normal");
-  const initial = await call(0, {op: "create", profile: profile(0), name: "混合桌", size, levels, open: true});
+  const initial = await call(0, {op: "create", profile: profile(0), name: "混合桌", size, levels, open: true,enterprise});
   assert.equal(initial.ok, true, initial.error);
+  assert.equal(!!initial.room.enterprise,enterprise);
   const tokens = [initial.token];
   for (let seat = 1; seat < humanCount; seat++) {
     const guest = await call(seat, {op: "join", roomId: initial.room.id, profile: profile(seat), id: ticket()});
@@ -95,7 +96,14 @@ async function playGame(t, transport, size, humanCount) {
   }
   const owner = tokens[0];
   const started = await call(0, {op: "start", token: owner});
-  assert.equal(started.game.phase, "start");
+  assert.equal(started.game.phase, enterprise?"company":"start");
+  if(enterprise){
+    const observer=await call(1,{op:"poll",token:tokens[1]});
+    assert.equal(observer.game.draft,null);
+    assert.deepEqual(observer.game.enterprise.companies,[]);
+    assert.equal(observer.game.options.length,0);
+    assert.equal(started.game.draft.required,size===2?2:1);
+  }
   assert.equal(started.room.free, 0);
   assert.deepEqual(started.links, []);
   assert.equal((await call(1, {op: "join", profile: profile(1), id: ticket()})).code, "PHASE");
@@ -105,6 +113,7 @@ async function playGame(t, transport, size, humanCount) {
   const phases = new Set();
   const rounds = new Set();
   let commands = 0, parallel = 0, restored = false, duplicates = 0;
+  let draftRounds=0;
   for (;;) {
     const {room} = save();
     const g = room.game;
@@ -142,6 +151,10 @@ async function playGame(t, transport, size, humanCount) {
       assert.equal(choices.length, humanCount);
       parallel++;
     }
+    if(g.phase==="draft"){
+      assert.equal(choices.length,humanCount);
+      draftRounds++;
+    }
     if (commands === 0) {
       const wrong = await call(1, {...choices[0][1], token: tokens[1]});
       assert.equal(wrong.code, "INVALID_ACTION");
@@ -160,6 +173,18 @@ async function playGame(t, transport, size, humanCount) {
       assert.ok(result.game.players.every(p => !("hand" in p) && !("cover" in p)));
       assert.ok(result.room.seats.every(s => !("token" in s) && !("ticket" in s) && !("history" in s)));
       if (g.phase === "cover") assert.ok(result.game.cover);
+      if(g.phase==="draft"){
+        assert.ok(!('roleDraft' in result.game));
+        assert.equal(result.game.enterprise.companies.length,4);
+        assert.ok(result.game.players.every(p=>!('selected' in p)&&!('choices' in p)));
+        if(draftRounds<=2){
+          assert.deepEqual(result.game.draft.selected,copy(save().room.game.roleDraft[seat].selected));
+          assert.equal(result.game.draft.selected.length,draftRounds);
+        }else{
+          assert.equal(result.game.draft,null);
+          assert.equal(result.game.hand.length,5);
+        }
+      }
     }
     const after = save().room;
     assert.equal(after.rev, room.rev + choices.length);
@@ -186,6 +211,7 @@ async function playGame(t, transport, size, humanCount) {
   }
   assert.equal(rounds.size, 8);
   assert.equal(parallel, 8);
+  assert.equal(draftRounds,enterprise?3:0);
   assert.equal(restored, true);
   assert.equal(phases.has("prune"), size === 2);
   assert.ok(phases.has("collect"));
@@ -196,6 +222,9 @@ async function playGame(t, transport, size, humanCount) {
 test("Windows HTTP 双人局全流程", async t => playGame(t, await pc(t), 2, 2));
 test("Windows HTTP 三人混合局全流程", async t => playGame(t, await pc(t), 3, 2));
 test("Windows HTTP 四人并发全流程", async t => playGame(t, await pc(t), 4, 4));
+test("企业版 Windows 回环双人并发选牌、开局和中途恢复", async t => playGame(t, await pc(t), 2, 2,true));
+test("企业版 Windows 回环四席同时七选五、确认及八回合终局", async t => playGame(t, await pc(t), 4, 4,true));
+test("企业版 Android 规则桥三人混合桌，同时选牌和中途恢复", async t => playGame(t, androidScript(), 3, 2,true));
 test("Android 内置 JS 房间桥接与桌面协议兼容", async t => playGame(t, androidScript(), 4, 2));
 
 async function lobbyOnly(transport) {

@@ -1,0 +1,214 @@
+{
+  "source": "shared/游城拓荒/02_规则书原文/游城拓荒感染者-规则书20241111(官网电子版).pdf",
+  "sha256": "f6d57d308d91bb90abee199c527b8b60650119ee73d2b4eb604db543e2404a0d",
+  "illustrations": {
+    "agnes": {
+      "page": 3,
+      "rect": [
+        2685.11,
+        3142.55,
+        2927.66,
+        3385.11
+      ],
+      "scale": 1.15,
+      "width": 280,
+      "height": 280,
+      "sha256": "410c1c8cb26cdacb7a881de365f9d35e961297f8397b0b8f327e0dddc9058b5d"
+    },
+    "paul": {
+      "page": 3,
+      "rect": [
+        3880.85,
+        2431.91,
+        4123.4,
+        2674.47
+      ],
+      "scale": 1.15,
+      "width": 280,
+      "height": 280,
+      "sha256": "f0f0ee9673190322ebc6e8720d543c6d5b4142b80a70024c508c9d59ef56bf6b"
+    },
+    "tiago": {
+      "page": 3,
+      "rect": [
+        2685.11,
+        729.79,
+        2927.66,
+        972.34
+      ],
+      "scale": 1.15,
+      "width": 280,
+      "height": 280,
+      "sha256": "a542972e726c041c6fe947247e635b8af2356164ecd7970631526ef6ae9d4a17"
+    },
+    "martin": {
+      "page": 4,
+      "rect": [
+        206.38,
+        2136.17,
+        448.94,
+        2378.72
+      ],
+      "scale": 1.15,
+      "width": 280,
+      "height": 280,
+      "sha256": "8405d4367e0b254f0889dc8d3d125b6f79e0ac0b2d64d23204219fbbdce802b8"
+    },
+    "pioneer": {
+      "page": 4,
+      "rect": [
+        1382.98,
+        2174.47,
+        1638.3,
+        2438.3
+      ],
+      "scale": 1.15,
+      "width": 295,
+      "height": 305,
+      "sha256": "c5526f633bbf7ad2c1ba4013688f87f3a6fe5e0274658b6e79eb4b668077a01b"
+    },
+    "amiya": {
+      "page": 4,
+      "rect": [
+        2868.09,
+        785.11,
+        3606.38,
+        1108.51
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "6c483c8f77f1424e93791c739e81c4f2caa27ec8c5aff1590b544c03c420bc13"
+    },
+    "gavialAlter": {
+      "page": 4,
+      "rect": [
+        2868.09,
+        2502.13,
+        3606.38,
+        2825.53
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "f559d987b188c3c7d68319c7fdddcf0e024f8143a20eff0ca8748b7e66185cb6"
+    },
+    "jessicaAlter": {
+      "page": 4,
+      "rect": [
+        3957.45,
+        582.98,
+        4695.74,
+        906.38
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "d14514794cff019c2d4a142f855c987e2ccc75ad40124f305eb99631fe9a3dfc"
+    },
+    "silenceAlter": {
+      "page": 4,
+      "rect": [
+        3957.45,
+        1800.0,
+        4695.74,
+        2123.4
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 233,
+      "sha256": "c59fb25a5308a23b8e29c134630d1c33862f629938386ea934774de7001dfaa0"
+    },
+    "muelsyse": {
+      "page": 5,
+      "rect": [
+        353.19,
+        582.98,
+        1091.49,
+        906.38
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "ebcfc72169c5f7cdf1b5532214436674ce96780d8dd2a1ab48022ff7d368853d"
+    },
+    "hellagur": {
+      "page": 5,
+      "rect": [
+        353.19,
+        2506.38,
+        1091.49,
+        2829.79
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "2f72c3e01c635d1b14e9e23861cc2ebaf5b775fdb3294c73119eb305dc4734f6"
+    },
+    "swire": {
+      "page": 5,
+      "rect": [
+        1444.68,
+        582.98,
+        2182.98,
+        906.38
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "928c51205070491e6f823c8b447f54ca30b2166fe0637e35ff5b05f190336874"
+    },
+    "ceobe": {
+      "page": 5,
+      "rect": [
+        1444.68,
+        1589.36,
+        2182.98,
+        1912.77
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 234,
+      "sha256": "2412356561572d8d849a9dd7726d07c71836558d62b39c09dbef5b97203dfdab"
+    },
+    "lin": {
+      "page": 5,
+      "rect": [
+        1444.68,
+        2604.26,
+        2182.98,
+        2927.66
+      ],
+      "scale": 0.72,
+      "width": 532,
+      "height": 233,
+      "sha256": "a613a7e1d9cd6a35eb0f8647fab0ca7aa416d885444792559054f7dc8b3a8e23"
+    },
+    "stonehoove": {
+      "page": 5,
+      "rect": [
+        2778.72,
+        725.53,
+        3080.85,
+        1027.66
+      ],
+      "scale": 1.15,
+      "width": 348,
+      "height": 348,
+      "sha256": "c0170d58fc182e4607250e340f24a18e64b9f11eca6fa15d351a217ba56a95b2"
+    },
+    "maylander": {
+      "page": 5,
+      "rect": [
+        3953.19,
+        2136.17,
+        4255.32,
+        2438.3
+      ],
+      "scale": 1.15,
+      "width": 348,
+      "height": 349,
+      "sha256": "3276248c3a78344beca7d1f0c418c4e0c2efce3fee6ce32dae36e58e3ba3a661"
+    }
+  }
+}

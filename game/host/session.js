@@ -8,7 +8,7 @@
   const PRESENCE_MS = 15000;
   const RETRIES = 96;
   const difficulties = ["easy", "normal", "hard"];
-  const writable = ["create", "join", "resume", "ready", "seat", "start", "act",
+  const writable = ["create", "join", "resume", "plan", "ready", "seat", "start", "act",
     "leave", "close", "reclaim", "lan"];
   const copy = value => JSON.parse(JSON.stringify(value));
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -26,6 +26,27 @@
   }
   function valid(condition, reason) {
     check(condition, "BAD_REQUEST", reason || "请求参数有误");
+  }
+  function checkPlan(room, req) {
+    check((req.planRev || 0) === (room.planRev || 0), "STALE", "拓荒计划已更新，请先查看最新玩法再确认");
+  }
+  const validPlan = plan => (plan.enterprise === undefined || typeof plan.enterprise === "boolean")
+    && (plan.infected === undefined || typeof plan.infected === "boolean")
+    && (!plan.infected || plan.enterprise === true);
+  const ruleFlags = plan => ({
+    ...(plan.enterprise ? {enterprise:true} : {}),
+    ...(plan.infected ? {infected:true} : {})
+  });
+  function fingerprintOf(req) {
+    const fields = [req.op, req.rev, req.action && req.action.id, req.seat,
+      req.level, req.ready, req.open, req.force];
+    // Keep the exact v1 fingerprint for unchanged lobbies and saved retries.
+    if (req.op === "plan") {
+      fields.push(req.enterprise, req.planRev || 0);
+      if (req.infected) fields.push(true);
+    }
+    else if ((req.op === "ready" || req.op === "start") && req.planRev) fields.push(req.planRev);
+    return JSON.stringify(fields);
   }
   function nameOf(value, length) {
     valid(typeof value === "string", "请填写名称");
@@ -71,6 +92,8 @@
     const {id, name, seats, game, rev} = room;
     return {
       id, name, rev, version: VERSION, size: seats.length,
+      ...ruleFlags(room),
+      ...(room.planRev ? {planRev: room.planRev} : {}),
       free: game ? 0 : seats.filter(s => s.kind === "open").length,
       phase: !game ? "lobby" : game.phase === "end" ? "end" : "playing",
       round: game ? game.round : 0, open: live && room.open
@@ -85,7 +108,10 @@
     checkSave(Array.isArray(r.seats) && r.seats.length >= 2 && r.seats.length <= 4
       && typeof r.id === "string" && /^[a-f0-9]{16}$/.test(r.id)
       && typeof r.name === "string" && r.name.length <= 64
-      && Number.isSafeInteger(r.rev) && r.rev > 0 && typeof r.open === "boolean");
+      && Number.isSafeInteger(r.rev) && r.rev > 0 && typeof r.open === "boolean"
+      && (r.planRev === undefined || inRange(r.planRev, r.rev))
+      && validPlan(r));
+    if(r.game)checkSave(!!r.game.enterprise===!!r.enterprise && !!r.game.infected===!!r.infected);
     const tokens = new Set();
     const colors = new Set();
     const validName = (name, length) => {
@@ -182,6 +208,7 @@
     function boot(req) {
       const {size} = req;
       valid(inRange(size, 4) && size >= 2, "游戏人数应为 2 至 4 人");
+      valid(validPlan(req),"《感染者》需要同时启用企业扩展");
       valid(req.open === undefined || typeof req.open === "boolean");
       const levels = req.levels === undefined ? Array(size - 1).fill("open") : req.levels;
       valid(Array.isArray(levels) && levels.length === size - 1, "席位数量与游戏人数不符");
@@ -189,7 +216,8 @@
       const name = nameOf(req.name || host.name + "的房间", 32);
       const seats = [host];
       for (let i = 1; i < size; i++) seats.push(slot(seats, i, levels[i - 1]));
-      return {id: secureToken().slice(0, 16), name, seats, game: null, rev: 1, open: req.open === true};
+      return {id: secureToken().slice(0, 16), name, seats, game: null, rev: 1, open: req.open === true,
+        ...ruleFlags(req)};
     }
     function assignBot(r, index, level) {
       const seat = r.seats[index], p = r.game.players[index];
@@ -201,9 +229,19 @@
     function mutate(r, i, req, local) {
       const seat = r.seats[i];
       switch (req.op) {
+        case "plan":
+          checkPlan(r, req);
+          if (!!r.enterprise === req.enterprise && !!r.infected === !!req.infected) break;
+          delete r.enterprise;
+          delete r.infected;
+          Object.assign(r,ruleFlags(req));
+          r.planRev = r.rev + 1;
+          for (const guest of r.seats) if (guest.kind === "guest") guest.ready = false;
+          break;
         case "ready":
           check(i !== 0 && !r.game, "PHASE", "只有大厅中的访客需要准备");
           valid(typeof req.ready === "boolean");
+          if (req.ready) checkPlan(r, req);
           seat.ready = req.ready;
           break;
         case "seat": {
@@ -231,9 +269,10 @@
         case "start":
           ownerOnly(i, local);
           check(!r.game, "PHASE", "对局已经开始");
+          checkPlan(r, req);
           check(r.seats.every(s => s.kind !== "open"), "OPEN_SEAT", "还有空位，请等待玩家或添加电脑");
           check(r.seats.every((s, n) => s.ready && online(n, s)), "NOT_READY", "请等待所有玩家上线并准备");
-          r.game = core.create({players: r.seats.map(publicPlayer), seed: config.seed() >>> 0});
+          r.game = core.create({players: r.seats.map(publicPlayer), seed: config.seed() >>> 0,...ruleFlags(r)});
           r.game = core.advanceBots(r.game);
           // From this point only the original players' tokens may enter.
           r.seats.forEach(s => { s.ticket = null; });
@@ -248,9 +287,9 @@
           // choices don't invalidate options in this window. Changes to room
           // membership, a restart or a different phase always reset the window.
           if (req.rev !== r.rev) {
-            const simultaneous = r.game.phase === "cover" && req.rev >= r.coverRev &&
+            const simultaneous = ["cover","draft"].includes(r.game.phase) && req.rev >= r.coverRev &&
               req.rev < r.rev && core.view(r.game, i).options.some(o =>
-                o.kind === "cover" && o.id === req.action.id);
+                (r.game.phase==="draft"?(o.kind==="draft"||o.kind==="confirm"):o.kind==="cover") && o.id === req.action.id);
             check(simultaneous, "STALE", "局面已更新，请刷新后重试");
           }
           try {
@@ -299,7 +338,7 @@
         valid(typeof req.id === "string" && /^[A-Za-z0-9_.:-]{1,100}$/.test(req.id), "无效请求编号");
       if (req.op === "create") {
         check(local, "FORBIDDEN", "请在自己的设备创建房间");
-        valid(Object.keys(req).every(k => ["op","id","profile","name","size","open","levels"].includes(k)),
+        valid(Object.keys(req).every(k => ["op","id","profile","name","size","open","levels","enterprise","infected"].includes(k)),
           "请在局域网大厅创建新房间");
         if (current && !current.game && req.id && current.seats[0].ticket === req.id) return reply(true, links, 0);
         check(!current, "BUSY", "本机已有房间，请先返回或挂起");
@@ -320,7 +359,7 @@
           check(suspended, "NO_SAVE", "没有可恢复的存档");
           check(!req.open || canReconnect(suspended), "PHASE", "此存档没有可以重连的原玩家");
           current = {...suspended, open: req.open === true, rev: suspended.rev + 1};
-          if (current.game && current.game.phase === "cover") current.coverRev = current.rev;
+          if (current.game && ["cover","draft"].includes(current.game.phase)) current.coverRev = current.rev;
           suspended = null;
           lastSeen.fill(0);
           revision++;
@@ -349,6 +388,17 @@
         return reply(local, links, n);
       }
       const i = identity(req.token, local);
+      if (req.op === "plan") {
+        ownerOnly(i, local);
+        check(!current.game, "PHASE", "只能在开局前调整拓荒计划");
+        valid(Object.keys(req).every(k => ["op", "token", "id", "enterprise", "infected", "planRev"].includes(k)),
+          "拓荒计划含有不支持的设置");
+        valid(req.id && typeof req.enterprise === "boolean", "请提供操作编号和企业扩展开关");
+        valid(validPlan(req),"《感染者》需要同时启用企业扩展");
+      }
+      if (["plan", "ready", "start"].includes(req.op))
+        valid(req.planRev === undefined || Number.isSafeInteger(req.planRev) && req.planRev >= 0,
+          "拓荒计划版本无效");
       if (req.op === "lan" || (req.op === "seat" && req.level === "open")) {
         ownerOnly(i, local);
         check(!current.game, "PHASE", "只有开局前的大厅可以开放席位或切换局域网");
@@ -362,20 +412,22 @@
         return reply(true, links);
       }
       const old = current.seats[i];
-      const fingerprint = JSON.stringify([req.op, req.rev, req.action && req.action.id, req.seat,
-        req.level, req.ready, req.open, req.force]);
+      const fingerprint = fingerprintOf(req);
       if (req.id) {
         const retry = old.history.find(h => h[0] === req.id);
         if (retry) {
           check(retry[1] === fingerprint, "DUPLICATE", "同一请求编号不能用于不同操作");
+          // An acknowledgement for a superseded plan is no longer consent.
+          if (req.op === "ready" && req.ready && !current.game) checkPlan(current, req);
           return reply(local, links, i);
         }
       }
       const next = copy(current);
       mutate(next, i, req, local);
-      next.rev++;
-      if (next.game && next.game.phase === "cover") {
-        const sameWindow = req.op === "act" && current.game && current.game.phase === "cover"
+      // A no-op plan needs a durable retry record but no visible refresh.
+      if (req.op !== "plan" || next.planRev !== current.planRev) next.rev++;
+      if (next.game && ["cover","draft"].includes(next.game.phase)) {
+        const sameWindow = req.op === "act" && current.game && current.game.phase === next.game.phase
           && current.game.round === next.game.round;
         next.coverRev = sameWindow ? (current.coverRev || current.rev) : next.rev;
       } else {

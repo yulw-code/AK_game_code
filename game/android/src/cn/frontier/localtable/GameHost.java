@@ -83,7 +83,8 @@ final class GameHost implements TableServer.Backend, Room.Platform, Closeable {
                 for (int i = 0; i < index.length(); i++) assets.add(index.getString(i));
                 localPage = LocalApi.page(source("web/index.html"), sessionKey);
                 StringBuilder js = new StringBuilder();
-                for (String path : new String[]{"web/core/data.js","web/core/engine.js","private/session.js","private/engine.js"}) {
+                for (String path : new String[]{"web/core/data.js","web/core/companies.js","web/core/operators.js",
+                        "web/core/enterprise-cards.js","web/core/infected.js","web/core/engine.js","private/session.js","private/engine.js"}) {
                     js.append(source(path)).append("\n;\n");
                 }
                 JSONObject saved = null;

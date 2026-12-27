@@ -16,7 +16,7 @@ $game = Split-Path -Parent $PSScriptRoot
 $project = Split-Path -Parent $game
 $release = Join-Path $project 'release'
 if ($Preview) { $release = Join-Path $project 'tmp\desktop-previews' }
-$version = '0.1.2'
+$version = '0.1.5'
 $name = "Frontier-Windows-x64-v$version"
 if ($Revision) { $name += "-$Revision" }
 $target = Join-Path $release $name
@@ -188,7 +188,7 @@ function Test-BundledWindow([string] $Directory) {
     $binary = Join-Path $Directory 'WindowCheck.exe'
     [IO.File]::Copy((Join-Path $work 'WindowCheck.exe'), $binary, $false)
     $log = Join-Path $Directory 'qa-window\check.log'
-    foreach ($scenario in @('solo', 'resume', 'lobby', 'import')) {
+    foreach ($scenario in @('solo', 'resume', 'lobby', 'import', 'enterprise', 'draft-resume', 'practice', 'infected')) {
         # Launch the temporary helper directly. Shell activation can block
         # before returning a process handle, making the exit timeout useless.
         $info = [Diagnostics.ProcessStartInfo]::new($binary)

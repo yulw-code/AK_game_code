@@ -19,6 +19,10 @@
 - 个人版图可用 [建设位](./build-grid.png) 里的 `build-slot` 或 `build-grid`，后者是三列两行局部。[左栏](./board-mat.png)、[资源计数器](./city-counter.png) 和 [终局结算](./tally.png) 供布局核对。计数器右侧带图注，四人结算表带圈注，不宜直接用于其他人数。
 - [企业标志 1](./brands-1.png) 和 [企业标志 2](./brands-2.png) 共 8 个条目，均标记为 `expansion: "enterprise"`。基础局可跳过。
 
+## 同盒企业扩展
+
+实拍 11 的 `commerce`、`outpost`、`development`、`park`、`command`、`guard` 都有样式图案和整牌坐标。`partners` 对应[企业指南](../assets/partners.png)，其中的 `bureau` 为红色企业办事处。干员图来自[实拍 09](../assets/operators.jpg)。局内与图鉴分别使用 [kit.js](../kit.js) 和 [gallery.js](../gallery.js) 的插画、整牌坐标。
+
 ## 坐标与加载
 
 `sources[id].path` 是项目根目录相对路径，`width` 和 `height` 是源文件的像素尺寸。每个 `sprites[id]` 带来源键 `source`、名称、`x,y,w,h` 和等价的 `box` 数组。坐标从未旋转原图的左上角量起，向右、向下为正。`rotate` 是裁切完再按顺时针旋转的角度，负数表示逆时针。`cardBox` 也以相同源图为基准。

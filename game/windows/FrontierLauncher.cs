@@ -12,8 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("游城拓荒 · 本地试玩")]
 [assembly: AssemblyDescription("离线桌游与可选局域网联机")]
 [assembly: AssemblyProduct("游城拓荒 · 本地试玩")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyFileVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.5.0")]
+[assembly: AssemblyFileVersion("0.1.5.0")]
 
 namespace FrontierTable
 {

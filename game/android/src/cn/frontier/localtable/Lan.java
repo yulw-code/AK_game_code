@@ -171,6 +171,8 @@ final class Lan implements Closeable {
             name.length() > 64 || name.matches("(?s).*[<>\\p{Cntrl}\\x80-\\x9f\\u202a-\\u202e\\u2066-\\u2069].*")) return null;
         int round = input.optInt("round");
         return new JSONObject().put("id", id).put("name", name).put("phase", phase)
+            .put("enterprise", Boolean.TRUE.equals(input.opt("enterprise")) ? Boolean.TRUE : null)
+            .put("infected", Boolean.TRUE.equals(input.opt("enterprise")) && Boolean.TRUE.equals(input.opt("infected")) ? Boolean.TRUE : null)
             .put("size", size).put("free", free).put("open", true).put("version", 1)
             .put("round", round >= 0 && round <= 8 ? round : 0).put("rev", Math.max(0, input.optInt("rev")))
             .put("url", url(address, port));

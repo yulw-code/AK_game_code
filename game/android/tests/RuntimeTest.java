@@ -45,7 +45,8 @@ public final class RuntimeTest implements Room.Platform, Closeable {
 
     private void boot(Path game, JSONObject from) throws Exception {
         StringBuilder source = new StringBuilder();
-        for (String path : new String[]{"core/data.js", "core/engine.js", "host/session.js", "android/engine.js"}) {
+        for (String path : new String[]{"core/data.js", "core/companies.js", "core/operators.js", "core/enterprise-cards.js",
+                "core/infected.js", "core/engine.js", "host/session.js", "android/engine.js"}) {
             source.append(new String(Files.readAllBytes(game.resolve(path)), StandardCharsets.UTF_8)).append("\n;\n");
         }
         room.init(source.toString(), from);
@@ -335,9 +336,14 @@ public final class RuntimeTest implements Room.Platform, Closeable {
     // internal state. Each seat uses its real owner or guest transport.
     private void finish(JSONObject state, String player) throws Exception {
         String owner = state.getString("token");
+        int seats = state.getJSONObject("room").getInt("size");
+        boolean enterprise = state.getJSONObject("room").optBoolean("enterprise", false);
+        boolean infected = state.getJSONObject("room").optBoolean("infected", false);
+        int[] decisions = {0,0};
         Peer[] peers = {host, guest};
         String[] tokens = {owner, player};
         Set<Integer> rounds = new HashSet<>();
+        int[] draft = {0,0};
         int i = 0, actions = 0;
         while (!"end".equals(state.getJSONObject("game").getString("phase"))) {
             JSONObject game = state.getJSONObject("game");
@@ -348,11 +354,12 @@ public final class RuntimeTest implements Room.Platform, Closeable {
                 state = request(peers[i], op("poll").put("token", tokens[i]));
                 options = state.getJSONObject("game").getJSONArray("options");
             }
-            if (options.length() == 0 || ++actions > 350) throw new AssertionError("No available next move " +
+            if (options.length() == 0 || ++actions > 500) throw new AssertionError("No available next move " +
                 actions + " round " + game.getInt("round") + " phase " + game.getString("phase") +
                 " step " + game.optString("step") + " options " + options.toString().substring(0,
                     Math.min(360, options.toString().length())));
             JSONObject choice = options.getJSONObject(0);
+            boolean found = false;
             for (int n = 0; n < options.length(); n++) {
                 JSONObject candidate = options.getJSONObject(n);
                 String kind = candidate.optString("kind");
@@ -360,6 +367,18 @@ public final class RuntimeTest implements Room.Platform, Closeable {
                     choice = candidate;
                     break;
                 }
+                // On a second company or role pick the first option may undo
+                // the earlier selection. Choose a new card instead.
+                if (!found && !candidate.optBoolean("selected", false) && !"back".equals(kind)) {
+                    choice = candidate;
+                    found = true;
+                }
+            }
+            if ("draft".equals(choice.optString("kind"))) draft[i]++;
+            if ("decision".equals(choice.optString("kind"))) {
+                check(options.length() == 2 && state.getJSONObject("game").getInt("round") == 2 * decisions[i] + 1,
+                    "A and B choices before covering on each odd round");
+                decisions[i]++;
             }
             JSONObject act = op("act").put("token", tokens[i]).put("id", room.randomToken())
                 .put("rev", state.getJSONObject("room").getInt("rev"))
@@ -377,8 +396,18 @@ public final class RuntimeTest implements Room.Platform, Closeable {
         JSONObject a = request(host, op("poll").put("token", owner)).getJSONObject("game");
         JSONObject b = request(guest, op("poll").put("token", player)).getJSONObject("game");
         check(rounds.size() == 8 && "end".equals(a.getString("phase")), "Eight rounds");
-        check(a.getJSONArray("results").length() == 2 && a.getJSONArray("results").similar(b.getJSONArray("results")),
+        check(a.getJSONArray("results").length() == seats && a.getJSONArray("results").similar(b.getJSONArray("results")),
             "Both peers agree on final scores");
+        if (enterprise) {
+            check(draft[0] == (infected ? 3 : 2) && draft[1] == draft[0], "Both humans selected five cards to keep");
+            if (infected) {
+                check(decisions[0] == 4 && decisions[1] == 4, "Both human seats made four decisions");
+                check(a.getJSONArray("results").getJSONObject(0).has("founderBonus"), "Founder column in results");
+            }
+            check(a.getJSONArray("logSeats").length() == a.getJSONArray("log").length()
+                && a.getJSONArray("logSeats").similar(b.getJSONArray("logSeats")), "Seat-tagged public logs agree");
+            check(a.getJSONObject("enterprise").getJSONArray("companies").length() == 4, "Four chosen companies");
+        }
         denied(guest, op("join").put("profile", profile("新玩家")), "PHASE");
         denied(host, op("lan").put("token", owner).put("open", true), "PHASE");
         check(request(host, op("close").put("token", owner)).getJSONObject("save").getBoolean("canReconnect"),
@@ -387,7 +416,128 @@ public final class RuntimeTest implements Room.Platform, Closeable {
             "Results remain unlisted");
         check(request(guest, op("poll").put("token", player)).getJSONObject("game").getJSONArray("results")
             .similar(a.getJSONArray("results")), "Reconnected guest sees the same result");
-        System.out.println("Reopened two-seat game finished 8 rounds via private API + guest HTTP (" + actions + " actions).");
+        System.out.println((infected ? "Infected mixed table" : enterprise ? "Enterprise mixed table" : "Reopened two-seat game") +
+            " finished 8 rounds via private API + guest HTTP (" + actions + " actions).");
+    }
+
+    private int toggleInfected(String owner, String player, int previousRev, boolean enabled) throws Exception {
+        JSONObject plan = op("plan").put("token", owner).put("id", room.randomToken())
+            .put("enterprise", true).put("infected", enabled).put("planRev", previousRev);
+        JSONObject changed = request(host, plan).getJSONObject("room");
+        int rev = changed.getInt("planRev");
+        check(rev > previousRev && rev == changed.getInt("rev") && changed.getBoolean("enterprise") &&
+            (enabled ? changed.getBoolean("infected") : !changed.has("infected")),
+            "Changing Infected revises the enterprise lobby");
+        JSONObject beacon = new JSONObject(new String(Lan.announcement(advert, Lan.PORT), StandardCharsets.UTF_8));
+        check(listening && beacon.getInt("planRev") == rev && beacon.getBoolean("enterprise") &&
+            (enabled ? beacon.getBoolean("infected") : !beacon.has("infected")) && !beacon.has("seats") &&
+            !beacon.toString().contains(owner) && !beacon.toString().contains(player),
+            "Infected switch updates the public beacon without leaking credentials");
+        JSONObject current = request(guest, op("poll").put("token", player)).getJSONObject("room");
+        JSONArray seats = current.getJSONArray("seats");
+        check(current.getInt("planRev") == rev && current.getBoolean("enterprise") &&
+            (enabled ? current.getBoolean("infected") : !current.has("infected")) &&
+            !seats.getJSONObject(1).getBoolean("ready") && seats.getJSONObject(2).getBoolean("ready") &&
+            seats.getJSONObject(3).getBoolean("ready"), "Guest sees the switch and must renew consent, bots stay ready");
+        denied(guest, op("ready").put("token", player).put("ready", true).put("planRev", previousRev), "STALE");
+        denied(host, op("plan").put("token", owner).put("id", room.randomToken())
+            .put("enterprise", true).put("infected", !enabled).put("planRev", previousRev), "STALE");
+        check(request(guest, op("ready").put("token", player).put("ready", true).put("planRev", rev))
+            .getJSONObject("room").getJSONArray("seats").getJSONObject(1).getBoolean("ready"),
+            "Guest accepted the current Infected setting");
+        return rev;
+    }
+
+    private void enterpriseTable() throws Exception {
+        wifi = true;  // Simulated by the loopback-only test platform.
+        JSONObject opened = request(host, op("create").put("size", 4).put("profile", profile("同行者"))
+            .put("enterprise", true).put("levels", new JSONArray().put("open").put("easy").put("hard")).put("open", true));
+        String owner = opened.getString("token");
+        check(advert != null && advert.getBoolean("enterprise") && !advert.has("seats") && !advert.has("planRev"),
+            "Unchanged enterprise lobby advert");
+        JSONObject joined = request(guest, op("join").put("profile", profile("同行者")).put("id", room.randomToken()));
+        String player = joined.getString("token");
+        check(joined.getInt("me") == 1 && !joined.toString().contains(owner), "Same-name guest has a separate seat");
+        check(request(guest, op("ready").put("token", player).put("ready", true)).getBoolean("ok"), "Guest ready");
+        JSONObject base = op("plan").put("token", owner).put("id", room.randomToken())
+            .put("enterprise", false).put("planRev", 0);
+        denied(guest, op("plan").put("token", player).put("id", room.randomToken())
+            .put("enterprise", false).put("planRev", 0), "FORBIDDEN");
+        noSpace = true;
+        try { denied(host, base, "SAVE"); } finally { noSpace = false; }
+        check(advert.getBoolean("enterprise") && !advert.has("planRev") &&
+            request(guest, op("poll").put("token", player)).getJSONObject("room")
+                .getJSONArray("seats").getJSONObject(1).getBoolean("ready"),
+            "Failed plan save preserves both the advert and guest consent");
+        JSONObject basic = request(host, base).getJSONObject("room");
+        int basicRev = basic.getInt("planRev");
+        JSONObject basicBeacon = new JSONObject(new String(Lan.announcement(advert, Lan.PORT), StandardCharsets.UTF_8));
+        check(listening && basicRev == basic.getInt("rev") && !basic.has("enterprise") &&
+            !basicBeacon.has("enterprise") && basicBeacon.getInt("planRev") == basicRev && !basicBeacon.has("seats"),
+            "Base plan replaces the enterprise advertisement without closing the lobby");
+        check(!basic.getJSONArray("seats").getJSONObject(1).getBoolean("ready"), "Base plan clears guest consent");
+        denied(guest, op("ready").put("token", player).put("ready", true), "STALE");
+        check(request(guest, op("ready").put("token", player).put("ready", true).put("planRev", basicRev))
+            .getBoolean("ok"), "Guest accepted the base plan");
+        JSONObject enable = op("plan").put("token", owner).put("id", room.randomToken())
+            .put("enterprise", true).put("planRev", basicRev);
+        JSONObject updated = request(host, enable).getJSONObject("room");
+        int planRev = updated.getInt("planRev");
+        JSONObject beacon = new JSONObject(new String(Lan.announcement(advert, Lan.PORT), StandardCharsets.UTF_8));
+        check(planRev > basicRev && planRev == updated.getInt("rev") && beacon.getBoolean("enterprise") &&
+            beacon.getInt("planRev") == planRev && !beacon.has("seats") && !beacon.toString().contains(player),
+            "Re-enabled enterprise plan is advertised with a new revision and no guest credentials");
+        JSONObject current = request(guest, op("poll").put("token", player)).getJSONObject("room");
+        check(current.getBoolean("enterprise") && current.getInt("planRev") == planRev &&
+            !current.getJSONArray("seats").getJSONObject(1).getBoolean("ready"), "Guest sees the revised plan");
+        denied(guest, op("ready").put("token", player).put("ready", true).put("planRev", basicRev), "STALE");
+        denied(host, op("start").put("token", owner).put("planRev", planRev), "NOT_READY");
+        check(request(guest, op("ready").put("token", player).put("ready", true).put("planRev", planRev))
+            .getBoolean("ok"), "Guest accepted the revised enterprise plan");
+        int count = writes;
+        check(request(host, enable).getJSONObject("room").getJSONArray("seats").getJSONObject(1).getBoolean("ready")
+            && writes == count, "Retry of the plan change preserves the new consent");
+        denied(host, op("start").put("token", owner).put("planRev", basicRev), "STALE");
+        int infectedRev = toggleInfected(owner, player, planRev, true);
+        int enterpriseRev = toggleInfected(owner, player, infectedRev, false);
+        denied(host, op("start").put("token", owner).put("planRev", infectedRev), "STALE");
+        JSONObject started = request(host, op("start").put("token", owner).put("planRev", enterpriseRev));
+        check(started.getJSONObject("room").getBoolean("enterprise") && !started.getJSONObject("room").has("infected"),
+            "Only enterprise is enabled when the game starts");
+        denied(host, enable, "PHASE");
+        JSONObject view = started.getJSONObject("game");
+        JSONArray seats = view.getJSONArray("players");
+        check("company".equals(view.getString("phase")) && !view.isNull("draft"), "Private company selection");
+        check("easy".equals(seats.getJSONObject(2).getString("difficulty"))
+            && "hard".equals(seats.getJSONObject(3).getString("difficulty")), "Bot difficulties persisted");
+        JSONObject other = request(guest, op("poll").put("token", player)).getJSONObject("game");
+        check(other.isNull("draft") && other.getJSONArray("options").length() == 0, "No host offer to the guest");
+        check(!seats.getJSONObject(1).has("hand") && !other.getJSONArray("players").getJSONObject(0).has("hand"),
+            "No other private hand in view");
+        check(listening && advert == null && started.getJSONArray("links").length()==0, "No invitation after start");
+        finish(started, player);
+    }
+
+    private void infectedTable() throws Exception {
+        wifi = true;  // Only simulated interfaces, no phone or WLAN access.
+        JSONObject opened = request(host, op("create").put("size", 4).put("profile", profile("开拓者"))
+            .put("enterprise", true).put("infected", true).put("open", true)
+            .put("levels", new JSONArray().put("open").put("normal").put("hard")));
+        String owner = opened.getString("token");
+        check(advert.getBoolean("infected") && advert.getBoolean("enterprise"), "Infected discovery");
+        String player = request(guest, op("join").put("profile", profile("同伴")).put("id", room.randomToken()))
+            .getString("token");
+        check(request(guest, op("ready").put("token", player).put("ready", true)).getBoolean("ok"), "Guest ready");
+        JSONObject started = request(host, op("start").put("token", owner));
+        JSONObject a = started.getJSONObject("game");
+        JSONObject b = request(guest, op("poll").put("token", player)).getJSONObject("game");
+        check(a.getBoolean("infected") && "founder".equals(a.getString("step")) && a.getInt("actor") == 1,
+            "Reverse pick after two bots");
+        check(a.getJSONArray("options").length() == 0 && b.getJSONArray("options").length() == 3,
+            "Only active guest can pick a founder");
+        check(!b.getJSONArray("players").getJSONObject(0).has("hand") && b.getJSONArray("hand").length()==8,
+            "Private hand of eight");
+        finish(started, player);
     }
 
     @Override public void close() throws IOException {
@@ -426,6 +576,14 @@ public final class RuntimeTest implements Room.Platform, Closeable {
         try (RuntimeTest upgraded = new RuntimeTest(args[0], game)) {
             upgraded.boot(game, save);
             upgraded.restoreLegacy(save);
+        }
+        try (RuntimeTest enterprise = new RuntimeTest(args[0], game)) {
+            enterprise.boot(game, null);
+            enterprise.enterpriseTable();
+        }
+        try (RuntimeTest infected = new RuntimeTest(args[0], game)) {
+            infected.boot(game, null);
+            infected.infectedTable();
         }
         System.out.println("Android private API + guest HTTP + Java room + JS runtime passed " + checks + " checks.");
     }

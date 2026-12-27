@@ -1,9 +1,10 @@
-# Windows x64 客户端 v0.1.2
+# Windows x64 客户端 v0.1.5
 
-[下载压缩包和校验文件](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.2)。完整解压后双击 `游城拓荒.exe`，请保留程序旁边的三个 DLL 和 `runtime`。运行环境为 Windows x64、.NET Framework 4.8 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。无需安装 Node.js 或打开终端。
+本地压缩包为 `release/Frontier-Windows-x64-v0.1.5.zip`，校验文件与它在同一目录。完整解压后双击 `游城拓荒.exe`，请保留程序旁边的三个 DLL 和 `runtime`。运行环境为 Windows x64、.NET Framework 4.8 和 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。无需安装 Node.js 或打开终端。
 
 ## 本地游戏和退出
 
+- 「单人开局」和「创建房间」可在「拓荒计划」勾选企业扩展或《感染者》试玩。后者自动启用企业规则。大厅内房主确认修改后，访客需要重新准备。开局后计划随存档保存。
 - [OfflineWindow.cs](./OfflineWindow.cs) 使用 WebView2 内部映射把 `https://frontier.invalid/index.html` 指向发行目录的 `runtime/game`。加载界面、与电脑对战和保存均不启动服务器。重复启动会唤起已有窗口。
 - 在首页或对局菜单选择「退出游戏」→「保存并退出」。单机通过受本机页面来源限制的 WebView2 消息直接关窗。关闭窗口时释放 WebView2 和联机子进程。程序没有后台托盘常驻服务。
 - 联机大厅按需启动随附的 Node.js 进程。房主指令走标准输入输出，见 [DesktopPipe.cs](./DesktopPipe.cs) 和 [desktop.cjs](./desktop.cjs)。新建房间默认不对外开放。只有主动开放或恢复联机时才启动访客监听。大厅点「刷新」时短暂使用 UDP 搜索。
@@ -20,7 +21,7 @@ python -m venv tmp/frontier-legacy-env
 $python = '.\tmp\frontier-legacy-env\Scripts\python.exe'
 & $python -m pip install plyvel-ci==1.5.1
 & $python -I -B -X utf8 game/windows/migrate-legacy.py --browser Chrome --dry-run
-$dest = 'release/Frontier-Windows-x64-v0.1.2/userdata'
+$dest = 'release/Frontier-Windows-x64-v0.1.5/userdata'
 [void][IO.Directory]::CreateDirectory($dest)
 & $python -I -B -X utf8 game/windows/migrate-legacy.py --browser Chrome --output "$dest/legacy-import.json"
 ```
@@ -37,8 +38,8 @@ pwsh -File game/windows/build.ps1 -Offline -WindowChecks
 python -X utf8 game/tests/verify_release.py --windows-only
 ```
 
-正式构建输出到 `release/Frontier-Windows-x64-v0.1.2`、同名 ZIP 及 `.zip.sha256`。为保护已有存档，不覆盖已有发行目录。另一次构建可指定 `-Preview -Revision qa2` 输出到 `tmp/desktop-previews`。
+正式构建输出到 `release/Frontier-Windows-x64-v0.1.5`、同名 ZIP 及 `.zip.sha256`。为保护已有存档，不覆盖已有发行目录。另一次构建可指定 `-Preview -Revision qa2` 输出到 `tmp/desktop-previews`。
 
 - 默认自检在构建目录和二次解压目录分别验证文件、私有管道、本机回环访客、完整结算和退出。兼容性测试中的回环 HTTP 服务只用于测试及浏览器开发。
-- `-WindowChecks` 额外编译只用于测试的 [WindowCheck.cs](./WindowCheck.cs)，在临时解压目录里使用独立的测试资料。通过真实 WebView2 和前端处理函数验证保存退出、重开续局、从联机大厅返回、旧资料导入和窗口进程释放。测试程序及资料均不进 ZIP。
+- `-WindowChecks` 额外编译只用于测试的 [WindowCheck.cs](./WindowCheck.cs)，在临时解压目录里使用独立的测试资料。通过真实 WebView2 和前端处理函数验证保存退出、重开续局、从联机大厅返回、旧资料导入、逐席切换难度、企业开局、七选五断点恢复、独立练习、《感染者》逆序选企业家、八选五、首轮抉择和窗口进程释放。测试程序及资料均不进 ZIP。
 - `verify_release.py` 检查 ZIP 的精确文件清单、随包资源与源码及解压目录的一致性和 SHA-256。
