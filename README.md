@@ -1,6 +1,6 @@
 # 游城拓荒 · 铸基者
 
-**试玩版 v0.1.5 · Playtest v0.1.5**　[Windows x64 ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.5/Frontier-Windows-x64-v0.1.5.zip) · [Android APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.5/Frontier-Android-v0.1.5.apk) · [发行说明与校验文件 / Release notes & SHA-256](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.5)
+**试玩版 v0.1.5 · Playtest v0.1.5**　[Windows x64 ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.5/Frontier-Windows-x64-v0.1.5.zip) · [Android APK](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.5/Frontier-Android-v0.1.5.apk) · [发行说明与校验文件 / Release notes & SHA-256](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.5)
 
 《游城拓荒：铸基者》的非官方数字桌游试玩版。可以离线与电脑对战，也可以在局域网中与朋友同桌。<br>
 An unofficial digital playtest of the Arknights board game 《游城拓荒：铸基者》. Play offline against the computer or join friends on a local network.
@@ -12,8 +12,8 @@ All third-party images, icons, cards and rules referenced in this project come f
 
 [《明日方舟》官方网站 / Official Arknights website](https://ak.hypergryph.com/) · [素材来源与制作记录 / Asset sources and production notes](./game/ART.md)
 
-**若您认为本项目侵犯了您的权益，请通过 [GitHub Issues](https://github.com/yulw-code/AK_game_code/issues/new) 联系我。** 请附上相关文件路径或页面链接，方便我核实并及时处理。<br>
-**If you believe this project infringes your rights, please [contact me through GitHub Issues](https://github.com/yulw-code/AK_game_code/issues/new).** Please include the relevant file path or page link so I can review the material and address your concern promptly.
+**若您认为本项目侵犯了您的权益，请通过 [GitHub Issues](https://github.com/yulw-code/Arknights-BoardGame/issues/new) 联系我。** 请附上相关文件路径或页面链接，方便我核实并及时处理。<br>
+**If you believe this project infringes your rights, please [contact me through GitHub Issues](https://github.com/yulw-code/Arknights-BoardGame/issues/new).** Please include the relevant file path or page link so I can review the material and address your concern promptly.
 
 ## 安装与更新 · Installation and updates
 
@@ -31,15 +31,15 @@ We recommend **v0.1.5**. Select a version for release notes and SHA-256 checksum
 
 | 版本 / Version | Windows x64 | Android | 更新内容 / Highlights |
 | --- | --- | --- | --- |
-| [v0.1.0](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.0) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.0/Frontier-Windows-x64-v0.1.0.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.0/Frontier-Android-v0.1.0.apk) | 基础版，Windows 使用浏览器窗口。<br>Base game with a browser window on Windows. |
-| [v0.1.1](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.1) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.1/Frontier-Windows-x64-v0.1.1.zip) | 未留存 / Not archived | 新增本地角色、规则引导和对手行动演示。<br>Local profiles, a tutorial and opponent action animations. |
-| [v0.1.2](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.2) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.2/Frontier-Windows-x64-v0.1.2.zip) | 未留存 / Not archived | Windows 单机改用独立窗口。<br>Standalone window for offline play on Windows. |
-| [v0.1.3](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.3) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.3/Frontier-Windows-x64-v0.1.3.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.3/Frontier-Android-v0.1.3.apk) | 新增同盒企业扩展、七选五、电脑难度和实操练习。<br>Company expansion, a five-of-seven draft, adjustable AI difficulty and hands-on practice. |
-| [v0.1.4](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.4) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.4/Frontier-Windows-x64-v0.1.4.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.4/Frontier-Android-v0.1.4.apk) | 开局可选扩展。房主修改设置后，玩家需重新准备。<br>Optional expansions. Players must ready up again after the host changes settings. |
-| [v0.1.5](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.5) | [ZIP](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.5/Frontier-Windows-x64-v0.1.5.zip) | [APK](https://github.com/yulw-code/AK_game_code/releases/download/v0.1.5/Frontier-Android-v0.1.5.apk) | 《感染者》试玩加入企业家、八选五和奇数回合抉择。<br>The Infected preview adds entrepreneurs, a five-of-eight draft and decisions on odd rounds. |
+| [v0.1.0](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.0) | [ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.0/Frontier-Windows-x64-v0.1.0.zip) | [APK](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.0/Frontier-Android-v0.1.0.apk) | 基础版，Windows 使用浏览器窗口。<br>Base game with a browser window on Windows. |
+| [v0.1.1](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.1) | [ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.1/Frontier-Windows-x64-v0.1.1.zip) | 未留存 / Not archived | 新增本地角色、规则引导和对手行动演示。<br>Local profiles, a tutorial and opponent action animations. |
+| [v0.1.2](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.2) | [ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.2/Frontier-Windows-x64-v0.1.2.zip) | 未留存 / Not archived | Windows 单机改用独立窗口。<br>Standalone window for offline play on Windows. |
+| [v0.1.3](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.3) | [ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.3/Frontier-Windows-x64-v0.1.3.zip) | [APK](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.3/Frontier-Android-v0.1.3.apk) | 新增同盒企业扩展、七选五、电脑难度和实操练习。<br>Company expansion, a five-of-seven draft, adjustable AI difficulty and hands-on practice. |
+| [v0.1.4](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.4) | [ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.4/Frontier-Windows-x64-v0.1.4.zip) | [APK](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.4/Frontier-Android-v0.1.4.apk) | 开局可选扩展。房主修改设置后，玩家需重新准备。<br>Optional expansions. Players must ready up again after the host changes settings. |
+| [v0.1.5](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.5) | [ZIP](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.5/Frontier-Windows-x64-v0.1.5.zip) | [APK](https://github.com/yulw-code/Arknights-BoardGame/releases/download/v0.1.5/Frontier-Android-v0.1.5.apk) | 《感染者》试玩加入企业家、八选五和奇数回合抉择。<br>The Infected preview adds entrepreneurs, a five-of-eight draft and decisions on odd rounds. |
 
-v0.1.0、v0.1.1、v0.1.3 和 v0.1.4 的标签从原始发行包补档，保留了对应脚本和素材。构建原生客户端请使用 [v0.1.5 完整工程](https://github.com/yulw-code/AK_game_code/tree/v0.1.5)。<br>
-The tags for v0.1.0, v0.1.1, v0.1.3 and v0.1.4 archive scripts and assets recovered from the original packages. To build the native clients, use the [complete v0.1.5 source tree](https://github.com/yulw-code/AK_game_code/tree/v0.1.5).
+v0.1.0、v0.1.1、v0.1.3 和 v0.1.4 的标签从原始发行包补档，保留了对应脚本和素材。构建原生客户端请使用 [v0.1.5 完整工程](https://github.com/yulw-code/Arknights-BoardGame/tree/v0.1.5)。<br>
+The tags for v0.1.0, v0.1.1, v0.1.3 and v0.1.4 archive scripts and assets recovered from the original packages. To build the native clients, use the [complete v0.1.5 source tree](https://github.com/yulw-code/Arknights-BoardGame/tree/v0.1.5).
 
 ## 第一局怎么玩 · Your first game
 

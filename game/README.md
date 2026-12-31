@@ -1,6 +1,6 @@
 # 游城拓荒 · 铸基者　基础版、企业扩展与《感染者》试玩 v0.1.5
 
-[下载 v0.1.5 与校验文件](https://github.com/yulw-code/AK_game_code/releases/tag/v0.1.5) · [随包速查](./开始游戏.txt) · [Windows 构建](./windows/README.md) · [安卓构建](./android/README.md)
+[下载 v0.1.5 与校验文件](https://github.com/yulw-code/Arknights-BoardGame/releases/tag/v0.1.5) · [随包速查](./开始游戏.txt) · [Windows 构建](./windows/README.md) · [安卓构建](./android/README.md)
 
 v0.1.5 提供 Windows x64 和 Android 测试包。两端使用同一套玩法、存档逻辑和界面。联机请使用同一版本。随包不带玩家档案和存档。
 
