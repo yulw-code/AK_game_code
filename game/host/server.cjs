@@ -190,6 +190,12 @@ async function start(options = {}) {
     if (!lan.size && ipc && occupied)
       throw new Error("局域网端口 " + port + " 正在使用，请关闭占用该端口的程序后重试");
     if (!lan.size) throw new Error("未找到可用的局域网 IPv4 地址。请连接同一路由器或先关闭局域网开关");
+  }
+  async function refreshAdvertisement() {
+    if (udp && !host.advertise()) {
+      udp.close();
+      udp = null;
+    }
     if (!simulated && !udp && host.advertise()) {
       try { udp = await discovery.advertise(() => host.advertise(), port); }
       catch { udp = null; }
@@ -237,10 +243,8 @@ async function start(options = {}) {
         portRecorded = true;
       }
       if (wasOpen && !host.isOpen()) await closeLan();
-      if (udp && !host.advertise()) {
-        udp.close();
-        udp = null;
-      }
+      // Rematch returns to lobby without reopening the guest HTTP listeners.
+      await refreshAdvertisement();
     }
     if (shutdown) shuttingDown = true;
     if (local) {

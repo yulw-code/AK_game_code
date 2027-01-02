@@ -4,12 +4,16 @@
 (function (scope) {
   "use strict";
 
-  const VERSION = 1;
+  const VERSION = 1; // Storage and discovery schema, not client compatibility.
+  const RELEASE = "0.1.6";
+  // Human-readable LAN lookup only. Never use a short code as a credential.
+  const roomCode = id => String(parseInt(id.slice(0, 8), 16) % 1000000).padStart(6, "0");
+  const finished = room => room?.game?.phase === "end";
   const PRESENCE_MS = 15000;
   const RETRIES = 96;
   const difficulties = ["easy", "normal", "hard"];
   const writable = ["create", "join", "resume", "plan", "ready", "seat", "start", "act",
-    "leave", "close", "reclaim", "lan"];
+    "leave", "close", "reclaim", "lan", "profile", "rematch", "disband"];
   const copy = value => JSON.parse(JSON.stringify(value));
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
   const inRange = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
@@ -46,6 +50,10 @@
       if (req.infected) fields.push(true);
     }
     else if ((req.op === "ready" || req.op === "start") && req.planRev) fields.push(req.planRev);
+    else if (req.op === "profile") {
+      const p = req.profile || {};
+      fields.push(p.name, p.avatar, p.color, p.title);
+    }
     return JSON.stringify(fields);
   }
   function nameOf(value, length) {
@@ -65,11 +73,12 @@
   function human(seats, index, profile, token, ticket) {
     valid(object(profile), "缺少玩家档案");
     const name = nameOf(profile.name, 20);
+    const title = profile.title === undefined || profile.title === "" ? "" : nameOf(profile.title, 16);
     const avatar = profile.avatar === undefined ? 0 : profile.avatar;
     const color = profile.color === undefined ? index : profile.color;
     valid(inRange(avatar, 5) && inRange(color, 5), "请选择有效的头像和颜色");
     return {
-      kind: index === 0 ? "host" : "guest", name, avatar,
+      kind: index === 0 ? "host" : "guest", name, avatar, title,
       color: uniqueColor(seats, index, color), difficulty: "normal", bot: false,
       ready: index === 0, token, ticket, history: []
     };
@@ -84,14 +93,16 @@
     };
   }
   function publicPlayer(s) {
-    return {name: s.name, avatar: s.avatar, color: s.color, difficulty: s.difficulty, bot: s.bot};
+    return {name: s.name, avatar: s.avatar, color: s.color, title: s.title || "",
+      difficulty: s.difficulty, bot: s.bot};
   }
   const canReconnect = room => !!(room?.game && room.seats.some((s, i) => i > 0 && isToken(s.token)));
   function summary(room, live) {
     if (!room) return null;
     const {id, name, seats, game, rev} = room;
     return {
-      id, name, rev, version: VERSION, size: seats.length,
+      id, name, rev, version: VERSION, release: RELEASE, size: seats.length,
+      code: roomCode(id), gameNo: room.gameNo || 1,
       ...ruleFlags(room),
       ...(room.planRev ? {planRev: room.planRev} : {}),
       free: game ? 0 : seats.filter(s => s.kind === "open").length,
@@ -109,6 +120,7 @@
       && typeof r.id === "string" && /^[a-f0-9]{16}$/.test(r.id)
       && typeof r.name === "string" && r.name.length <= 64
       && Number.isSafeInteger(r.rev) && r.rev > 0 && typeof r.open === "boolean"
+      && (r.gameNo === undefined || Number.isSafeInteger(r.gameNo) && r.gameNo > 0 && r.gameNo <= r.rev)
       && (r.planRev === undefined || inRange(r.planRev, r.rev))
       && validPlan(r));
     if(r.game)checkSave(!!r.game.enterprise===!!r.enterprise && !!r.game.infected===!!r.infected);
@@ -121,6 +133,7 @@
     r.seats.forEach((s, i) => {
       checkSave(object(s) && (i === 0 ? s.kind === "host" : ["open", "guest", "bot"].includes(s.kind))
         && validName(s.name, 20) && inRange(s.avatar, 5) && inRange(s.color, 5)
+        && (s.title === undefined || s.title === "" || validName(s.title, 16))
         && typeof s.ready === "boolean"
         && difficulties.includes(s.difficulty) && s.bot === (s.kind === "bot")
         && Array.isArray(s.history) && s.history.length <= RETRIES
@@ -165,6 +178,9 @@
       throw new Error("缺少游戏规则或本机随机数生成器");
     let current = null, suspended = readSave(config.saved, core), revision = 0;
     let lastSeen = [0, 0, 0, 0];
+    // A fast rematch can precede the last guest poll. Keep one private score
+    // receipt per original credential in memory only, never in recovery data.
+    let receipts = new Map();
 
     function secureToken() {
       const token = config.token();
@@ -187,9 +203,9 @@
     function reply(local, links, index) {
       const room = summary(current, true);
       const result = {
-        ok: true, local, room,
+        ok: true, local, room, release: RELEASE,
         links: local && room?.phase === "lobby" && room.open && Array.isArray(links) ? links.slice() : [],
-        save: local ? summary(current || suspended, false) : null
+        save: local && !finished(current || suspended) ? summary(current || suspended, false) : null
       };
       if (result.save) result.save.canReconnect = !current && canReconnect(suspended);
       if (index === undefined) return result;
@@ -201,6 +217,8 @@
       }));
       result.me = index;
       result.token = me.token;
+      const receipt = receipts.get(me.token);
+      if (receipt && !finished(current)) result.previousResult = {...receipt};
       result.game = current.game ? copy(core.view(current.game, index)) : null;
       if (result.game && me.bot) result.game.options = [];
       return result;
@@ -216,7 +234,7 @@
       const name = nameOf(req.name || host.name + "的房间", 32);
       const seats = [host];
       for (let i = 1; i < size; i++) seats.push(slot(seats, i, levels[i - 1]));
-      return {id: secureToken().slice(0, 16), name, seats, game: null, rev: 1, open: req.open === true,
+      return {id: secureToken().slice(0, 16), name, seats, game: null, gameNo: 1, rev: 1, open: req.open === true,
         ...ruleFlags(req)};
     }
     function assignBot(r, index, level) {
@@ -229,6 +247,35 @@
     function mutate(r, i, req, local) {
       const seat = r.seats[i];
       switch (req.op) {
+        case "profile": {
+          check(!r.game, "PHASE", "只能在大厅修改名片");
+          const revised = human(r.seats, i, req.profile, seat.token, seat.ticket);
+          revised.history = seat.history;
+          r.seats[i] = revised;
+          break;
+        }
+        case "rematch":
+          ownerOnly(i, local);
+          check(finished(r), "PHASE", "本局结算后才能再来一局");
+          // Keep credentials and the monotonic revision. An old ready/start
+          // message must never count as consent for the next game.
+          receipts = new Map();
+          for (const row of r.game.results || []) {
+            const player = r.seats[row.seat];
+            if (player?.token && !player.left) receipts.set(player.token, {
+              gameNo: r.gameNo || 1, total: row.total, rank: row.rank, won: row.won,
+              enterprise: !!r.enterprise, infected: !!r.infected
+            });
+          }
+          r.game = null;
+          r.gameNo = (r.gameNo || 1) + 1;
+          r.planRev = r.rev + 1;
+          r.seats.forEach((s, n) => {
+            if (!n || !s.token) return;
+            if (s.left) r.seats[n] = slot(r.seats, n, "open");
+            else Object.assign(s, {kind:"guest", bot:false, ready:false, difficulty:"normal"});
+          });
+          break;
         case "plan":
           checkPlan(r, req);
           if (!!r.enterprise === req.enterprise && !!r.infected === !!req.infected) break;
@@ -302,10 +349,11 @@
           r.game = core.advanceBots(r.game);
           break;
         case "leave":
-          check(i !== 0, "FORBIDDEN", "房主请使用挂起房间");
+          check(i !== 0, "FORBIDDEN", "房主请使用解散房间");
           lastSeen[i] = 0;
           if (!r.game) r.seats[i] = slot(r.seats, i, "open");
-          else if (!seat.bot && r.game.phase !== "end") assignBot(r, i, seat.difficulty);
+          else if (finished(r)) seat.left = true;
+          else if (!seat.bot) assignBot(r, i, seat.difficulty);
           break;
         case "reclaim": {
           const n = req.seat === undefined ? i : req.seat;
@@ -325,6 +373,9 @@
       const {links} = context;
       const local = context.local === true;
       valid(object(req) && typeof req.op === "string");
+      // Never infer a peer's game build from its protocol number or platform.
+      check((local && req.release === undefined) || req.release === RELEASE,
+        "VERSION", "联机版本不一致，请使用与房主相同的 v" + RELEASE + " 版本");
       check(!["snapshot", "import", "invite", "invites", "share"].includes(req.op) &&
         !["snapshot", "import", "invite", "invites"].some(key => key in req),
         "FORBIDDEN", "只能从局域网大厅创建新房间，开局后不能邀请玩家");
@@ -338,11 +389,12 @@
         valid(typeof req.id === "string" && /^[A-Za-z0-9_.:-]{1,100}$/.test(req.id), "无效请求编号");
       if (req.op === "create") {
         check(local, "FORBIDDEN", "请在自己的设备创建房间");
-        valid(Object.keys(req).every(k => ["op","id","profile","name","size","open","levels","enterprise","infected"].includes(k)),
+        valid(Object.keys(req).every(k => ["op","release","id","profile","name","size","open","levels","enterprise","infected"].includes(k)),
           "请在局域网大厅创建新房间");
         if (current && !current.game && req.id && current.seats[0].ticket === req.id) return reply(true, links, 0);
-        check(!current, "BUSY", "本机已有房间，请先返回或挂起");
+        check(!current, "BUSY", "本机已有房间，请先返回或解散");
         current = boot(req);
+        receipts = new Map();
         suspended = null;
         lastSeen.fill(0);
         revision++;
@@ -387,11 +439,30 @@
         revision++;
         return reply(local, links, n);
       }
+      if (req.op === "disband") {
+        check(local, "FORBIDDEN", "仅房主可解散房间");
+        valid(Object.keys(req).every(k => ["op","release","token","id","roomId"].includes(k)));
+        if (current) ownerOnly(identity(req.token, local), local);
+        else check(suspended && req.roomId === suspended.id, "CLOSED", "房间已关闭或已更换");
+        if (req.roomId !== undefined)
+          check(req.roomId === (current || suspended).id, "CLOSED", "请确认当前房间");
+        current = suspended = null;
+        receipts = new Map();
+        lastSeen.fill(0);
+        revision++;
+        return reply(true, links);
+      }
       const i = identity(req.token, local);
+      if (req.op === "profile" || req.op === "rematch") {
+        if (req.op === "rematch") ownerOnly(i, local);
+        valid(Object.keys(req).every(k => ["op","release","token","id","roomId"].includes(k) ||
+          (k === "profile" && req.op === "profile")), "房间指令中含有不支持的选项");
+        if (req.roomId !== undefined) check(req.roomId === current.id, "CLOSED", "房间已切换");
+      }
       if (req.op === "plan") {
         ownerOnly(i, local);
         check(!current.game, "PHASE", "只能在开局前调整拓荒计划");
-        valid(Object.keys(req).every(k => ["op", "token", "id", "enterprise", "infected", "planRev"].includes(k)),
+        valid(Object.keys(req).every(k => ["op", "release", "token", "id", "enterprise", "infected", "planRev"].includes(k)),
           "拓荒计划含有不支持的设置");
         valid(req.id && typeof req.enterprise === "boolean", "请提供操作编号和企业扩展开关");
         valid(validPlan(req),"《感染者》需要同时启用企业扩展");
@@ -405,7 +476,8 @@
       }
       if (req.op === "close") {
         ownerOnly(i, local);
-        suspended = {...current, open: false};
+        suspended = finished(current) ? null : {...current, open: false};
+        receipts = new Map();
         current = null;
         lastSeen.fill(0);
         revision++;
@@ -443,13 +515,14 @@
       return reply(local, links, req.op === "leave" ? undefined : i);
     }
     function checkpoint() {
-      return {current, suspended, lastSeen: lastSeen.slice(), revision};
+      return {current, suspended, lastSeen: lastSeen.slice(), revision, receipts};
     }
     function restore(value) {
       current = value.current;
       suspended = value.suspended;
       lastSeen = value.lastSeen.slice();
       revision = value.revision;
+      receipts = value.receipts;
     }
     function handle(request, context = {}) {
       const before = checkpoint();
@@ -457,7 +530,7 @@
         return dispatch(request, context);
       } catch (e) {
         restore(before);
-        if (e instanceof RoomError) return {ok: false, code: e.code, error: e.message};
+        if (e instanceof RoomError) return {ok: false, code: e.code, error: e.message, release: RELEASE};
         if (typeof config.onError === "function") config.onError(e);
         return {ok: false, code: "INTERNAL", error: "处理失败，已保留之前的局面"};
       }
@@ -467,10 +540,11 @@
       revision: () => revision,
       isOpen: () => !!(current && current.open),
       advertise: () => current && !current.game && current.open ? summary(current, true) : null,
-      exportSave: () => current || suspended ? {schema: VERSION, room: copy(current || suspended)} : null
+      exportSave: () => (current || suspended) && !finished(current || suspended)
+        ? {schema: VERSION, room: copy(current || suspended)} : null
     });
   }
-  const api = Object.freeze({create, VERSION, PRESENCE_MS});
+  const api = Object.freeze({create, VERSION, RELEASE, PRESENCE_MS});
   if (typeof module === "object" && module.exports) module.exports = api;
   else scope.FrontierHost = api;
 })(globalThis);

@@ -64,7 +64,82 @@ public final class TransportTest {
             "Guest CSP permits only own origin");
     }
 
+    private static void nativeRequests() throws Exception {
+        String root = "http://192.168.1.7:37682/";
+        check(ClientRequests.endpoint(root).toString().equals(root + "api"), "Fixed endpoint");
+        for (String invalid : new String[]{"https://192.168.1.7:37682/", "http://localhost:37682/",
+                "http://127.0.0.1:37682/", "http://10.1.2.3:0/", "http://192.168.1.7:90000/",
+                "http://10.1.2.3:081/", "http://192.168.1.7:37682@other.invalid:37682/", "http://1.1.1.1:80/",
+                "http://pi:pass@192.168.1.7:37682/", "http://10.1.2.3:37682//", root + "?id=1",
+                root + "#guest", root + "api", root + "../", root + "%2F", "http://192.168.1.7/"}) {
+            boolean refused = false;
+            try { ClientRequests.endpoint(invalid); }
+            catch (Exception malformed) { refused = true; }
+            check(refused, "Invalid destination: " + invalid);
+        }
+        JSONObject obsolete = new JSONObject().put("url", root)
+            .put("body", new JSONObject().put("op", "hello").put("release", "0.1.5"));
+        check(ClientRequests.guest(obsolete, "0.1.6").getString("code").equals("VERSION"),
+            "Mismatched local requests stay offline");
+        JSONObject fakeRelease = new JSONObject().put("tag_name", "v0.1.7").put("draft", false)
+            .put("prerelease", false).put("body", "多人游戏").put("html_url", "http://other.invalid/");
+        JSONObject info = ClientRequests.releaseInfo(fakeRelease);
+        check(info.getBoolean("ok") && "0.1.7".equals(info.getString("version")) &&
+            "多人游戏".equals(info.getString("notes")) && !info.has("html_url") &&
+            "https://github.com/yulw-code/Arknights-BoardGame/releases/latest".equals(ClientRequests.DOWNLOAD),
+            "No navigation targets from release metadata");
+        for (JSONObject invalid : new JSONObject[]{new JSONObject(fakeRelease.toString()).put("draft", true),
+                new JSONObject(fakeRelease.toString()).put("prerelease", true),
+                new JSONObject(fakeRelease.toString()).put("tag_name", "v0.1.6-rc1")}) {
+            try { ClientRequests.releaseInfo(invalid); throw new AssertionError("Non-stable release"); }
+            catch (IOException expected) { checked++; }
+        }
+        for (String op : new String[]{"checkUpdate", "openUpdate", "lanRequest", "hasRecovery"}) {
+            String wire = "42\n" + new JSONObject().put("op", op);
+            check(LocalApi.isClientAction(LocalApi.parse(wire).op()), "Private client action " + op);
+        }
+        check(!LocalApi.isClientAction("poll"), "Room commands stay on the owner executor");
+    }
+
+    // No radio or internet access. The native client must not follow an
+    // address supplied by another device or consume unbounded response data.
+    private static void responseLimits(InetAddress loopback) throws Exception {
+        com.sun.net.httpserver.HttpServer fake = com.sun.net.httpserver.HttpServer.create(
+            new InetSocketAddress(loopback, 0), 0);
+        java.util.concurrent.atomic.AtomicBoolean followed = new java.util.concurrent.atomic.AtomicBoolean();
+        fake.createContext("/", request -> {
+            try {
+                String path = request.getRequestURI().getPath();
+                request.getResponseHeaders().set("Content-Type", "application/json");
+                if (path.equals("/redirect")) {
+                    request.getResponseHeaders().set("Location", "/unexpected");
+                    request.sendResponseHeaders(302, -1);
+                } else if (path.equals("/large")) {
+                    request.sendResponseHeaders(200, 0);
+                    byte[] block = new byte[8192];
+                    for (int i = 0; i < 36; i++) request.getResponseBody().write(block);
+                } else {
+                    followed.set(true);
+                    request.sendResponseHeaders(200, 2);
+                    request.getResponseBody().write("{}".getBytes(StandardCharsets.US_ASCII));
+                }
+            } finally { request.close(); }
+        });
+        fake.start();
+        try {
+            String root = "http://127.0.0.1:" + fake.getAddress().getPort();
+            for (String path : new String[]{"/redirect", "/large"}) {
+                try {
+                    ClientRequests.exchange(new URL(root + path), null);
+                    throw new AssertionError("Accepted " + path);
+                } catch (IOException expected) { checked++; }
+            }
+            check(!followed.get(), "Did not fetch a redirected URL");
+        } finally { fake.stop(0); }
+    }
+
     public static void main(String[] args) throws Exception {
+        nativeRequests();
         routing();
         BackNavigation back = new BackNavigation();
         check(back.next(false, true, 100) == PROMPT, "First local return prompts");
@@ -90,6 +165,7 @@ public final class TransportTest {
             }
         };
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        responseLimits(loopback);
         try (TableServer product = new TableServer(backend, Lan.PORT)) {
             check(product.links().isEmpty() && !product.openLan(Collections.singleton(loopback)),
                 "Production cannot open a loopback listener");
@@ -118,6 +194,9 @@ public final class TransportTest {
             check(listener.openLan(Collections.singleton(loopback)), "Open explicit guest fixture");
             int port = listener.port();
             String local = "http://127.0.0.1:" + port;
+            JSONObject viaProxy = ClientRequests.exchange(new URL(local + "/api"), new JSONObject(req));
+            check(!viaProxy.getBoolean("local") && viaProxy.getString("name").equals(account),
+                "Real native POST against the guest-only HTTP handler");
             String html = request(port, "/?test=1", null, null, null);
             check(html.startsWith("HTTP/1.1 200") && html.endsWith("<h1>桌面</h1>"), "home");
             check(html.contains("Content-Security-Policy:") && html.contains("nosniff"), "policy headers");
@@ -175,6 +254,14 @@ public final class TransportTest {
         JSONObject room = Lan.publicRoom(advert, InetAddress.getByName("192.168.1.50"));
         check(room != null && "http://192.168.1.50:37682/".equals(room.getString("url")), "source address");
         check(!room.has("ignored"), "only public summary fields");
+        check(!room.has("release") && !room.has("code"), "Legacy room remains visible without invented metadata");
+        advert.put("release", "0.1.6").put("code", "001234").put("gameNo", 2);
+        room = Lan.publicRoom(advert, InetAddress.getByName("192.168.1.50"));
+        check("0.1.6".equals(room.getString("release")) && "001234".equals(room.getString("code"))
+            && 2 == room.getInt("gameNo"), "Six-digit room code retains initial zeroes");
+        advert.put("release", "0.1.6<script>").put("code", 123456).put("gameNo", -2);
+        room = Lan.publicRoom(advert, InetAddress.getByName("192.168.1.50"));
+        check(!room.has("release") && !room.has("code") && !room.has("gameNo"), "Untrusted fields dropped");
         check(Lan.publicRoom(advert, InetAddress.getByName("192.0.2.50")) == null, "non-LAN advertisement");
         for (String phase : new String[]{"playing", "end"}) {
             advert.put("phase", phase);

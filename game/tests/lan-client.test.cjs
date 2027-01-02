@@ -370,7 +370,7 @@ test("联机客户端可手填私网 IPv4，拒绝外网、内嵌凭据和非标
 
 test("网页房主与访客交互，响应丢失、乱序、刷新、挂起与托管后重连", {timeout: 15000}, async t => {
   const server = await launch(t);
-  const owner = client(server.url);
+  let owner = client(server.url);
   const guestURL = "http://127.0.0.2:" + server.port + "/";
   owner.S.profile.name = "领队 & 伙伴";
   await owner.boot();
@@ -473,9 +473,17 @@ test("网页房主与访客交互，响应丢失、乱序、刷新、挂起与�
   assert.equal(reloaded.S.room.seats[1].kind, "guest");
 
   await owner.h.lnRetry();
-  owner.lan.exit();
-  assert.equal(await owner.h.yes(), true);
-  assert.equal(owner.S.room, null);
+  // A normal exit now disbands. Simulate the native interruption hook instead.
+  async function interrupt() {
+    const res=await fetch(server.url+"api",{
+      method:"POST",headers:{"Content-Type":"application/json",Origin:new URL(server.url).origin,"Sec-Fetch-Site":"same-origin"},
+      body:JSON.stringify({op:"close",token:server.readRoom().seats[0].token})
+    });
+    assert.equal((await res.json()).ok,true);
+    owner=client(server.url,owner.storage);
+    await owner.boot();
+  }
+  await interrupt();
   await owner.lan.open();
   assert.match(owner.elements.root.innerHTML, /仅本机恢复/);
   assert.match(owner.elements.root.innerHTML, /恢复联机/);
@@ -487,8 +495,7 @@ test("网页房主与访客交互，响应丢失、乱序、刷新、挂起与�
   owner.h.dismiss();
   await owner.h.lnToggle("1");
   assert.equal(owner.S.room.open, false);
-  owner.lan.exit();
-  assert.equal(await owner.h.yes(), true);
+  await interrupt();
   await owner.lan.open();
   owner.dropNext("resume");
   await owner.click("lnResume", "1");
@@ -682,6 +689,36 @@ for(const infected of [false,true]) test(infected?"感染者联机从真人逆�
   assert.deepEqual(drafted,infected?[3,3]:[2,2]);
   if(infected)assert.deepEqual(decisions,[[1,3,5,7],[1,3,5,7]]);
   assert.equal(oracle.round,8);
+  const id=owner.S.room.id;
+  assert.equal(fs.existsSync(path.join(server.dataDir,"room.json")),false);
+  for (const page of clients) {
+    const profile=JSON.parse(page.storage.get("nomad.v1.localProfiles")).active;
+    const career=JSON.parse(page.storage.get("nomad.v1.career."+profile));
+    assert.equal(career.count,1);
+    assert.equal(career.lan,1);
+  }
+  await owner.click("lnRematch");
+  await guest.h.lnRetry();
+  for(const page of clients){
+    assert.equal(page.S.screen,"lan");
+    assert.equal(page.S.room.id,id);
+    assert.equal(page.S.room.gameNo,2);
+    assert.equal(page.S.room.seats[1].kind,"guest");
+    assert.equal(page.S.room.seats[1].ready,false);
+    assert.ok(!page.S.v && !page.S.sheet);
+    assert.equal(!!page.S.room.infected,infected);
+    const profile=JSON.parse(page.storage.get("nomad.v1.localProfiles")).active;
+    assert.equal(JSON.parse(page.storage.get("nomad.v1.career."+profile)).count,1);
+  }
+  await guest.click("lnReady","1");
+  await owner.h.lnRetry();
+  await owner.click("lnStart");
+  await guest.h.lnRetry();
+  assert.equal(guest.S.room.phase,"playing");
+  assert.equal(guest.S.room.gameNo,2);
+  await owner.lan.exit(); await owner.click("yes");
+  assert.equal(owner.S.screen,"home");
+  assert.equal(fs.existsSync(path.join(server.dataDir,"room.json")),false);
 });
 test("拓荒计划只允许房主在大厅修改，取消保留准备，确认后双方按同一计划开局", async t=>{
   const server=await launch(t);

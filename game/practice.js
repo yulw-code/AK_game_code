@@ -150,7 +150,10 @@
   const target=()=>S.practice&&!S.practice.done&&S.v?find(S.v,current().steps[S.practice.index])||null:null;
   const progressKey='practice.completed.v1';
   const completed=new Set();
+  let lastProfile;
   function progress(){
+    const id=F.profileId?.();
+    if(lastProfile!==id){completed.clear();lastProfile=id}
     const ids=F.get(progressKey);
     if(Array.isArray(ids))for(const id of ids)if(byId(id))completed.add(id);
     return completed;

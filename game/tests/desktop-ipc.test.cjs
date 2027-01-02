@@ -121,7 +121,7 @@ async function assertFree(address, port) {
 async function remote(port, body) {
   const base = "http://" + guestAddress + ":" + port;
   const response = await fetch(base + "/api", {method: "POST", signal: AbortSignal.timeout(3000),
-    headers: {"Content-Type": "application/json", Origin: base, Connection: "close"}, body: JSON.stringify(body)});
+    headers: {"Content-Type": "application/json", Origin: base, Connection: "close"}, body: JSON.stringify({release:"0.1.6",...body})});
   assert.equal(response.status, 200);
   return response.json();
 }

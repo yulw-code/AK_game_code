@@ -93,8 +93,8 @@ namespace FrontierTable
                 await WaitForLobby(time, "S.room?.enterprise===true&&S.room.planRev>0&&!S.modal", "confirm");
                 await LobbyClick(lobby,
                     "if(S.room.open!==false||!document.querySelector('[data-do=lnPlan]').textContent.includes('企业扩展'))return 'saved plan';" +
-                    "press('lnBack');if(S.modal!=='confirm')return 'suspend confirmation';press('yes');", "suspend");
-                await WaitForLobby(time, "S.screen==='home'&&!S.room&&!S.modal", "suspend");
+                    "press('lnLeave');if(S.modal!=='confirm')return 'disband confirmation';press('yes');", "disband");
+                await WaitForLobby(time, "S.screen==='home'&&!S.room&&!S.modal", "disband");
                 while (rooms.Started && time.ElapsedMilliseconds < 26000) await Task.Delay(60);
                 if (before != await core.ExecuteScriptAsync(saves)) throw new Exception("Lobby changed solo data.");
                 test = "if(S.screen!=='home')return 'did not return from lobby';";
@@ -121,6 +121,7 @@ namespace FrontierTable
                         "if(S.size!==4||S.levels.join(',')!=='hard,easy,normal'||" +
                         "[...document.querySelectorAll('.ai-tabs .active')].map(b=>b.dataset.v).join(',')!=='1-hard,2-easy,3-normal')return 'bot settings';" +
                         "press('size',2);if(!plan('edition',true))return 'plan lost on resize';press('newSolo');" +
+                        "if(S.modal!=='confirm')return 'expected interruption guard';press('yes');" +
                         "if(!S.v.enterprise||S.local.infected||S.v.players.length!==2||S.v.players[1].difficulty!=='hard')return 'enterprise settings';" +
                         "if(S.v.step!=='company'||document.querySelectorAll('.partner').length!==4)return 'company setup';" +
                         "for(let i=0;i<2;i++)press('commit',S.v.options.find(o=>o.kind==='company'&&!o.selected).id);" +
@@ -164,10 +165,10 @@ namespace FrontierTable
                     "H.exitMatch();H.home();" +
                     "if(S.practice||S.screen!=='home'||prev!==localStorage.getItem('nomad.v1.solo.0'))return 'save isolation';";
             else throw new Exception("Invalid check");
-            var outcome = await core.ExecuteScriptAsync(prelude + test +
+            var outcome = await core.ExecuteScriptAsync(prelude + "try{" + test +
                 "H.quit();if(S.modal!=='confirm')return 'no quit prompt';" +
                 "H.dismiss();if(S.modal)return 'cancel';H.quit();" +
-                "return S.modal==='confirm'&&S.question.yes==='保存并退出'?'ok':'no confirmation';})()");
+                "return S.modal==='confirm'&&S.question.yes==='保存并退出'?'ok':'no confirmation';}catch(e){return String(e.message)}})()");
             if (outcome != "\"ok\"" || rooms.Started || File.Exists(Path.Combine(data, "host", "room.lock")))
                 throw new Exception("Unexpected state before " + scenario + " exit. " + outcome);
         }

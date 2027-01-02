@@ -61,7 +61,7 @@ test('启动页与两端包清单一致，首次登记保留旧进度，不会�
   assert.equal(again.S.screen,'home');assert.match(again.root.innerHTML,/继续对局/);
   again.H.resumeSolo('0');assert.equal(again.S.teaching,true);
   again.H.teach();assert.equal(again.S.teaching,false);
-  const older=new Map(ui.records);older.delete('nomad.v1.profile');
+  const older=new Map(ui.records);older.delete('nomad.v1.profile');older.delete('nomad.v1.localProfiles');
   const prev=local(2,older);
   assert.match(prev.root.innerHTML,/已找到存档「2 人桌 · 第 1 回合」/);
   prev.register();prev.F.finishBriefing('home');
@@ -139,7 +139,8 @@ test('二、三、四人完整八回合逐帧回放，观察动画不改变随�
       const reference=raw(C.advanceBots(input));
       await step();
       assert.equal(raw(S.local),reference);
-      assert.equal(raw(JSON.parse(records.get('nomad.v1.solo.0')).state),reference);
+      if(S.v.phase==='end')assert.equal(records.has('nomad.v1.solo.0'),false);
+      else assert.equal(raw(JSON.parse(records.get('nomad.v1.solo.0')).state),reference);
       if(S.replay){
         const view=S.v;
         while(S.replay){
@@ -195,7 +196,8 @@ test('企业对局回放只显示已确认的合作与保留结果，完整八�
       assert.ok(++actions<390);
       await step();
       const saved=records.get('nomad.v1.solo.0'),position=S.v;
-      assert.equal(raw(JSON.parse(saved).state),raw(S.local));
+      if(S.v.phase==='end')assert.equal(saved,undefined);
+      else assert.equal(raw(JSON.parse(saved).state),raw(S.local));
       while(S.replay){
         assert.ok(++frames<620);
         const f=F.playback.current();

@@ -86,6 +86,14 @@
     if(S.mode==='lan'&&!fresh&&!sameChoice)frames=F.playback?.remote(was,v);
     S.v=v;
     S.screen='game';
+    if(v.results&&!S.practice){
+      F.recordResult?.(v);
+      if(S.mode==='solo'&&S.matchId){
+        S.previous=null;
+        const key='solo.'+S.saveSlot;
+        if(F.get(key)?.matchId===S.matchId)S.saved=F.set(key,null);
+      }
+    }
     if(!F.playback?.offer(frames))F.render();
   };
   const update=()=>{S.modal=null;F.render()};
@@ -230,7 +238,7 @@
       const pt=!x.points,hot=legal.has(x.id);
       const p=Number.isInteger(x.city)?v.players[x.city]:null;
       const cls=['pin',pt?'location':'lane',hot?'legal':'',highlighted.has(x.id)?'highlight':'',checked.has(x.id)?'checked':'',pt&&!x.open?'shut':'',p?'docked':'',x.marks.length?'claimed':'',targets.has(x.id)?'rp-target':''].join(' ');
-      const title=[x.id,pt?x.resource?`${x.amount} ${names[x.resource]}`:legend[x.color]+'事件':'航道 '+x.points.join('、'),p?'城市 · '+p.name:'',x.marks.length?'影响力 · '+x.marks.map(i=>v.players[i].name).join('、'):'',!pt||x.open?'':`第 ${v.redFrom} 回合开放`].filter(Boolean).join('　');
+      const title=[x.id,pt?x.resource?`${x.amount} ${names[x.resource]}`:legend[x.color]+'事件':'航道 '+x.points.join('、'),p?'城市 · '+(p.seat+1)+' 席 '+p.name:'',x.marks.length?'影响力 · '+x.marks.map(i=>(i+1)+' 席 '+v.players[i].name).join('、'):'',!pt||x.open?'':`第 ${v.redFrom} 回合开放`].filter(Boolean).join('　');
       const city=p?`<span class="town ink-${p.color}" style="--pc:${colors[p.color]}">${F.art('city-'+pieceColor(p),'printed-city')}${crop('@city-pieces.png',460,444,[120,23,213,102],'model-city')}${dot(p)}</span>`:'';
       const body=pt?`<span class="pt-body">${blip(x)}<span class="pt-side"><b>${x.id}</b>${paintSlots(x,v)}</span><span class="city-bay"></span></span>${city}`:`<b>${x.id}</b>${paintSlots(x,v)}`;
       const label=title+(x.road?'　公路 · 免路费':'')+(x.security?`　岩蹄安保 ×${x.security}`:'')+(x.gang?`　帮派 ×${x.gang}`:'');
@@ -398,7 +406,7 @@
     return `<table class="ranking"><thead><tr><th>排名</th><th>玩家</th><th>拓荒</th>${v.infected?'<th>企业家</th>':''}<th>区块</th><th>资源</th><th>总分</th></tr></thead>
       <tbody>${rows.map(r=>{
         const p=v.players[r.seat];
-        const identity=dot(p)+' '+esc(p.name);
+        const identity=face(p.avatar,'rank-face')+dot(p)+' '+esc(p.name);
         const user=preview?identity:btn('player',r.seat,identity,'rank-player',false,'查看 '+p.name+' 的资源与区块');
         return `<tr class="${r.won?'champ':''}"><td>${r.rank}</td><td>${user}<small>${r.areas.length?'控制 '+r.areas.join('、'):'无控制区块'}</small></td><td>${r.score}</td>${v.infected?`<td>${r.founderBonus>0?'+':''}${r.founderBonus||0}</td>`:''}<td>+${r.control}</td><td>+${r.resources}</td><td><b>${r.total}</b></td></tr>`;
       }).join('')}</tbody></table>`;
@@ -414,7 +422,7 @@
   }
   function status(){
     const v=S.v,p=v.players[S.inspect]||me();
-    return titleBar('玩家与区块','城市计 2，影响力标记计 1')+`<div class="sheet-scroll"><div class="stats-roster">${v.players.map(q=>btn('boardFor',q.seat,`${face(q.avatar)}<span class="status-name">${dot(q)}<b>${esc(q.name)}</b><small>${q.bot?levels[q.difficulty]+'电脑 · ':''}${q.city||'未停靠'} · 标记 ${q.markers}</small></span><span class="status-cash">${cost(q,true)}</span>${icon('next')}`,'status-row')).join('')}</div>
+    return titleBar('玩家与区块','城市计 2，影响力标记计 1')+`<div class="sheet-scroll"><div class="stats-roster">${v.players.map(q=>btn('boardFor',q.seat,`${face(q.avatar)}<span class="status-name">${dot(q)}<b>${esc(q.name)}</b><small>${q.bot?levels[q.difficulty]+'电脑 · ':q.title?esc(q.title)+' · ':''}${q.city||'未停靠'} · 标记 ${q.markers}</small></span><span class="status-cash">${cost(q,true)}</span>${icon('next')}`,'status-row')).join('')}</div>
       ${projection(v)}
       <h3 class="mini-head">区块控制　<small>${v.infected?'已计入企业家和安保合约的影响':'唯一领先者获得区块分'}</small></h3>
       <div class="area-table"><table><thead><tr><th>玩家</th>${v.areas.map(a=>`<th style="--ac:${areaInk[a.id]}">${a.id} <small>${a.points}分</small></th>`).join('')}</tr></thead><tbody>
@@ -437,17 +445,17 @@
   }
   function results(){
     const v=S.v,win=v.results.filter(r=>r.won);
-    const headline=win.length>1?'共同获胜':win[0].seat===v.seat?'你赢了！':v.players[win[0].seat].name+' 获胜';
+    const headline=win.length>1?'共同获胜':win[0].seat===v.seat?'你赢了！':String(win[0].seat+1).padStart(2,'0')+' 席 · '+v.players[win[0].seat].name+' 获胜';
     return titleBar('终局计分','八回合结束')+`<div class="sheet-scroll"><div class="scorecard">
       <div class="winner">${F.art('phase-score','end-seal')}<h2>${esc(headline)}</h2></div>
       ${scoreTable(v,v.results)}
       ${tieBreak(v)}
-      <div class="after-game">${F.desk?btn('reviewArea',0,icon('map')+'逐区计分','plain'):''}${btn('sheet','status','查看区块','plain')}${S.mode==='solo'?btn('solo','','再来一局','gold'):btn('manage','','房间管理','gold')}</div>
+      <div class="after-game">${F.desk?btn('reviewArea',0,icon('map')+'逐区计分','plain'):''}${btn('sheet','status','查看区块','plain')}${S.mode==='solo'?btn('solo','','再来一局','gold'):S.me===0?btn('lnRematch','','原桌再来一局','gold')+btn('exitMatch','','散桌','plain'):btn('exitMatch','','离开房间','plain')}</div>
     </div></div>`;
   }
   const replayButton=()=>S.lastReplay?.length?btn('replayLast','',icon('play')+'回看','text-btn replay-again',false,'回看对手行动'):'';
   function logs(){
-    return titleBar('行动记录','由新到旧',replayButton())+`<div class="sheet-scroll"><ol class="timeline">${S.v.log.map((x,i)=>{const p=S.v.players[S.v.logSeats?.[i]];return `<li>${p?dot(p)+' ':''}${esc(x)}</li>`}).reverse().join('')||no('本局刚刚开始。')}</ol></div>`;
+    return titleBar('行动记录','由新到旧',replayButton())+`<div class="sheet-scroll"><ol class="timeline">${S.v.log.map((x,i)=>{const p=S.v.players[S.v.logSeats?.[i]];return `<li>${p?face(p.avatar,'log-face')+dot(p)+' ':''}${esc(x)}</li>`}).reverse().join('')||no('本局刚刚开始。')}</ol></div>`;
   }
   function sheet(){
     const render={hand,supply:library,styles,city,event:eventPanel,status,reveal,log:logs,results}[S.sheet];
@@ -545,7 +553,7 @@
   }
   function choices(){
     const v=S.v,o=selected();
-    if(v.phase==='end')return `<div class="end-turn">${btn('showDecision','','终局计分','gold')}${btn('exitMatch','',S.mode==='solo'?'返回主菜单':'离开房间','plain')}</div>`;
+    if(v.phase==='end')return `<div class="end-turn">${btn('showDecision','','终局计分','gold')}${btn('exitMatch','',S.mode==='solo'?'返回主菜单':S.me===0?'散桌':'离开房间','plain')}</div>`;
     if(S.more)return `<div class="small-head"><b>全部可用操作</b>${ib('close','返回当前步骤','showDecision')}</div>${list(options())}`;
     if(o)return preview(o);
     if(S.inspected)return inspect();
@@ -553,7 +561,7 @@
     if(!v.options.length){
       const reserved=S.room?.seats?.[v.seat]?.reserved;
       const p=v.players[v.actor];
-      return `<div class="waiting">${p?face(p.avatar):icon('people')}<p>${reserved?'当前座位由电脑代管。':'你可以查看地图、设施和行动记录。'}</p>${S.mode==='lan'?btn('manage','',icon('lan')+'房间管理','plain'):''}</div>`;
+      return `<div class="waiting">${p?face(p.avatar)+dot(p):icon('people')}<p>${reserved?'当前座位由电脑代管。':'你可以查看地图、设施和行动记录。'}</p>${S.mode==='lan'?btn('manage','',icon('lan')+'房间管理','plain'):''}</div>`;
     }
     if(v.step==='collect')return collect();
     const special=v.enterprise?(F.infected?.choices(v)||F.enterprise?.choices(v,list)):null;

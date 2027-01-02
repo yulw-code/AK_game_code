@@ -21,12 +21,24 @@ final class LocalApi {
         return (html.substring(0, first) + script + html.substring(first)).getBytes(StandardCharsets.UTF_8);
     }
 
-    String reply(String data) {
+    static boolean isClientAction(String op) {
+        return "lanRequest".equals(op) || "checkUpdate".equals(op) ||
+            "openUpdate".equals(op) || "hasRecovery".equals(op);
+    }
+
+    static final class Call {
+        private final String prefix;
+        private final JSONObject body;
+        Call(String prefix, JSONObject body) { this.prefix = prefix; this.body = body; }
+        String op() { return body == null ? "" : body.optString("op"); }
+    }
+
+    static Call parse(String data) {
         if (data == null) return null;
         int pos = data.indexOf('\n');
         if (pos < 1 || pos > 10 || !data.substring(0, pos).matches("[1-9][0-9]{0,9}")) return null;
         String prefix = data.substring(0, pos + 1);
-        String invalid = prefix + "{\"ok\":false,\"code\":\"BAD_REQUEST\",\"error\":\"本机请求无效\"}";
+        Call invalid = new Call(prefix, null);
         if (data.length() - pos - 1 > TableServer.MAX_BODY) return invalid;
         String json = data.substring(pos + 1);
         if (!json.startsWith("{") || json.getBytes(StandardCharsets.UTF_8).length > TableServer.MAX_BODY)
@@ -34,7 +46,17 @@ final class LocalApi {
         JSONObject body;
         try { body = new JSONObject(json); }
         catch (org.json.JSONException malformed) { return invalid; }
-        try { return prefix + backend.local(body).toString(); }
+        return new Call(prefix, body);
+    }
+
+    String reply(String data) { return respond(parse(data)); }
+
+    String respond(Call call) {
+        if (call == null) return null;
+        String prefix = call.prefix;
+        if (call.body == null)
+            return prefix + "{\"ok\":false,\"code\":\"BAD_REQUEST\",\"error\":\"本机请求无效\"}";
+        try { return prefix + backend.local(call.body).toString(); }
         catch (Exception unavailable) {
             return prefix + "{\"ok\":false,\"code\":\"UNAVAILABLE\",\"error\":\"本机房间暂时无法响应\"}";
         }

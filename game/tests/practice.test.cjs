@@ -13,6 +13,7 @@ const snapshot=records=>[...records].filter(([k])=>k!==key);
 
 function fixtures(){
   const data=new Map([
+    ['nomad.v1.localProfiles',raw({active:'f'.repeat(32),list:[{id:'f'.repeat(32),profile:{name:'灰隼',color:5,avatar:5}}]})],
     ['nomad.v1.profile',raw({name:'灰隼',color:5,avatar:5})],
     ['nomad.v1.prefs',raw({sfx:false,motion:false,playback:'off',confirm:true})],
     ['nomad.v1.lan',raw({active:true,token:'local-only'})]

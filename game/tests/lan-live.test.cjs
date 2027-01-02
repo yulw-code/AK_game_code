@@ -39,12 +39,13 @@ async function pc(t) {
       const base = i === 0 ? server.url : "http://127.0.0.2:" + server.port + "/";
       const result = await fetch(base + "api", {
         method: "POST", headers: {origin: new URL(base).origin, "content-type": "application/json"},
-        body: JSON.stringify(body), signal: AbortSignal.timeout(8000)
+        body: JSON.stringify({release:"0.1.6",...body}), signal: AbortSignal.timeout(8000)
       });
       assert.equal(result.status, 200);
       return result.json();
     },
-    save: () => JSON.parse(fs.readFileSync(path.join(dataDir, "room.json"), "utf8")),
+    save: () => fs.existsSync(path.join(dataDir,"room.json"))
+      ? JSON.parse(fs.readFileSync(path.join(dataDir, "room.json"), "utf8")) : null,
     async restart() {
       await server.close();
       server = await start(config);
@@ -68,7 +69,7 @@ const scripts = ["core/data.js", "core/companies.js", "core/operators.js", "core
   restart();
   return {
     async call(i, body) {
-      const data = sandbox.frontierServe({mode: "request", local: i === 0, request: copy(body),
+      const data = sandbox.frontierServe({mode: "request", local: i === 0, request: copy({release:"0.1.6",...body}),
         links: ["http://192.168.0.9:37682/"], tokens: [ticket(), ticket()], seed});
       if (data.changed) saved = copy(data.save);
       if (data.advert) assert.doesNotMatch(JSON.stringify(data.advert), /token|seats|hand/);
@@ -186,16 +187,21 @@ async function playGame(t, transport, size, humanCount, enterprise=false) {
         }
       }
     }
-    const after = save().room;
+    const after = responses.at(-1).room.phase==="end" ? responses.at(-1).room : save().room;
     assert.equal(after.rev, room.rev + choices.length);
     if (commands % 24 === 0 || g.phase === "cover") {
       const retry = await call(choices[0][0], choices[0][1]);
       assert.equal(retry.ok, true);
       assert.equal(retry.room.rev, after.rev);
-      assert.equal(save().room.game.serial, after.game.serial);
+      if (after.phase !== "end") assert.equal(save().room.game.serial, after.game.serial);
+      else assert.deepEqual(retry.game.results, responses[0].game.results);
       duplicates++;
     }
     commands += choices.length;
+    if (after.phase === "end") {
+      assert.equal(save(), null, "finished table has no recovery save");
+      break;
+    }
   }
   const outcome = await Promise.all(tokens.map((_, i) => poll(i)));
   assert.equal(outcome[0].room.phase, "end");
@@ -209,6 +215,35 @@ async function playGame(t, transport, size, humanCount, enterprise=false) {
     assert.deepEqual(peer.game.players, outcome[0].game.players);
     assert.deepEqual(peer.game.log, outcome[0].game.log);
   }
+  const again = {op:"rematch",token:owner,id:ticket()};
+  assert.equal((await call(1,{...again,token:tokens[1]})).code,"FORBIDDEN");
+  const lobby = await call(0,again);
+  assert.equal(lobby.room.phase,"lobby");
+  assert.equal(lobby.room.id,initial.room.id);
+  assert.equal(lobby.room.gameNo,2);
+  assert.equal(lobby.room.code,initial.room.code);
+  assert.equal(lobby.room.seats[1].ready,false);
+  assert.equal((await call(0,again)).room.rev,lobby.room.rev);
+  assert.equal((await call(1,{op:"hello"})).previousResult, undefined);
+  assert.ok(!JSON.stringify(save()).includes("previousResult"));
+  for(let i=0; i<tokens.length; i++) {
+    const row=outcome[0].game.results.find(r=>r.seat===i);
+    assert.deepEqual((await poll(i)).previousResult, {
+      gameNo:1,total:row.total,rank:row.rank,won:row.won,enterprise,infected:false
+    });
+  }
+  assert.equal((await call(1, {op:"ready",ready:true,token:tokens[1]})).code,"STALE");
+  const planRev=lobby.room.planRev;
+  assert.equal((await call(0,{op:"start",token:owner,planRev})).code,"NOT_READY");
+  for(let i=1; i<tokens.length; i++) {
+    assert.equal((await poll(i)).game,null);
+    assert.equal((await call(i,{op:"ready",token:tokens[i],ready:true,planRev})).ok,true);
+  }
+  assert.equal((await call(0,{op:"start",token:owner,planRev})).room.phase,"playing");
+  assert.equal((await call(0,{op:"disband",token:owner})).ok,true);
+  assert.equal(save(),null);
+  await transport.restart();
+  assert.equal((await call(0,{op:"hello"})).save,null);
   assert.equal(rounds.size, 8);
   assert.equal(parallel, 8);
   assert.equal(draftRounds,enterprise?3:0);
@@ -262,3 +297,69 @@ async function lobbyOnly(transport) {
 
 test("Windows 仅大厅开新桌，原玩家可从挂起档恢复联机", async t => lobbyOnly(await pc(t)));
 test("Android 仅大厅开新桌，原玩家可从挂起档恢复联机", async () => lobbyOnly(androidScript()));
+
+async function roomContract(transport) {
+  const {call,save} = transport;
+  const owner = await call(0,{op:"create",open:true,size:3,levels:["open","open"],
+    profile:{name:"同名",title:"荒原开拓者",avatar:1,color:2,id:"device-SECRET"}});
+  assert.equal(owner.release,"0.1.6");
+  assert.equal(owner.room.release,owner.release);
+  assert.match(owner.room.code,/^\d{6}$/);
+  const initial = save();
+  const join={op:"join",profile:{name:"同名",avatar:1,color:2,title:"先锋",bot:true,
+    id:"guest-SECRET",stats:{wins:221},signature:"signature-SECRET",token:"fake-SECRET",ready:true}};
+  for(const release of [undefined,1,"0.1.5","v0.1.6","0.1.60","0.1.6-beta"," 0.1.6",null]) {
+    for(const body of [{op:"hello"},join]) {
+      const reply=await call(1,{...body,release,local:true,version:1});
+      assert.equal(reply.code,"VERSION");
+      assert.equal(reply.release,"0.1.6");
+      assert.equal(reply.room,undefined);
+      assert.equal(reply.token,undefined);
+    }
+  }
+  assert.deepEqual(save(),initial,"wrong version cannot change anything");
+  const one=await call(1,join);
+  const two=await call(2,{op:"join",profile:profile(2)});
+  assert.deepEqual(one.room.seats.map(s=>s.title),["荒原开拓者","先锋",""]);
+  assert.equal(one.room.seats[1].ready,false);
+  assert.equal(one.room.seats[1].bot,false);
+  assert.notEqual(one.room.seats[0].color,one.room.seats[1].color);
+  assert.doesNotMatch(JSON.stringify([one,two,save()]),/SECRET|signature|stats/);
+  for(const token of [one.token,two.token]) assert.equal((await call(1,{op:"ready",token,ready:true})).ok,true);
+  const before=save();
+  const edit={op:"profile",id:ticket(),token:one.token,profile:{...join.profile,title:"商人",color:4}};
+  for (const extra of [{seat:0},{force:true},{open:false},{levels:["hard"]},{ready:true}])
+    assert.equal((await call(1,{...edit,...extra})).code,"BAD_REQUEST");
+  for (const title of ["<img>", "bad\nname", "不".repeat(17), {text:"test"}])
+    assert.equal((await call(1,{...edit,profile:{...edit.profile,title}})).code,"BAD_REQUEST");
+  assert.equal((await call(1,{op:"ready",token:one.token,ready:false,release:"0.1.7"})).code,"VERSION");
+  assert.equal((await call(1,{op:"poll",token:one.token,release:undefined})).code,"VERSION");
+  assert.equal((await call(1,{op:"start",token:owner.token,local:true})).code,"AUTH");
+  assert.equal((await call(1,{op:"disband",token:owner.token,local:true})).code,"FORBIDDEN");
+  assert.deepEqual(save(),before);
+  const edited=await call(1,edit);
+  assert.deepEqual(edited.room.seats.map(s=>s.ready),[true,false,true]);
+  assert.equal(edited.room.seats[1].title,"商人");
+  assert.equal(edited.room.seats[2].color,4);
+  assert.equal(edited.room.seats[1].color,5,"color conflict must move only the edited seat");
+  assert.equal((await call(1,{...edit,profile:join.profile})).code,"DUPLICATE");
+  await call(1,{op:"ready",token:one.token,ready:true});
+  assert.equal((await call(1,edit)).room.seats[1].ready,true);
+  const playing=await call(0,{op:"start",token:owner.token});
+  assert.equal(playing.room.phase,"playing");
+  assert.equal((await call(0,{op:"rematch",token:owner.token})).code,"PHASE");
+  assert.equal((await call(1,{...edit,id:ticket()})).code,"PHASE");
+  await transport.restart();
+  const recovery = await call(0,{op:"hello"});
+  assert.equal(recovery.save.code,owner.room.code);
+  assert.equal(recovery.save.canReconnect,true);
+  assert.equal((await call(0,{op:"disband",roomId:"wrong"})).code,"CLOSED");
+  assert.equal((await call(0,{op:"disband",roomId:owner.room.id})).ok,true);
+  assert.equal(save(),null);
+  await transport.restart();
+  assert.equal((await call(0,{op:"hello"})).save,null);
+  assert.equal((await call(0,{op:"resume"})).code,"NO_SAVE");
+}
+
+test("Windows · 拒绝旧版与伪造档案字段，保留同名席位，仅房主可清除中断恢复",async t=>roomContract(await pc(t)));
+test("Android · 版本、房间码、名片、单独重新准备和清除中断恢复与 Windows 一致",async ()=>roomContract(androidScript()));

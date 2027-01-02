@@ -106,8 +106,8 @@ test("旧版在局摘要和过期入座票据不能恢复分享，原令牌可�
   const session = server();
   const owner = session.handle({op:"create",size:3,profile:{name:"原房主"},open:true,levels:["open","normal"]},{local:true});
   const ticket = crypto.randomBytes(16).toString("hex");
-  const guest = session.handle({op:"join",id:ticket,profile:{name:"原访客"}},{local:false});
-  session.handle({op:"ready",token:guest.token,ready:true},{local:false});
+  const guest = session.handle({op:"join",id:ticket,release:"0.1.6",profile:{name:"原访客"}},{local:false});
+  session.handle({op:"ready",release:"0.1.6",token:guest.token,ready:true},{local:false});
   assert.equal(session.handle({op:"start",token:owner.token},{local:true}).ok,true);
   const legacy = {handle(req, env) {
     const result = session.handle(req, env);

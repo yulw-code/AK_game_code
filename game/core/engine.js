@@ -116,6 +116,7 @@
         const grid = Array(12).fill(null); grid[7] = D.tower();
         return {
           seat:i, name:Array.from(String(profile.name || "玩家 "+(i+1))).slice(0,24).join(""),
+          ...(typeof profile.title==='string'&&profile.title?{title:Array.from(profile.title).slice(0,16).join('')}:{}),
           avatar:Number.isInteger(profile.avatar)?profile.avatar:i, color:Number.isInteger(profile.color)?profile.color:i,
           difficulty:["easy","normal","hard"].includes(profile.difficulty)?profile.difficulty:"normal",
           bot:!!profile.bot, cash:0, ...normalGoods(), score:0, city:null,
@@ -1542,7 +1543,7 @@
       redFrom:s.redFrom, phase:s.phase, phaseLabel:labels[s.phase], step,prompt,hint,
       options:list.map(({run,_ai,...data})=>data),
       players:s.players.map(x=>({
-        seat:x.seat,name:x.name,avatar:x.avatar,color:x.color,bot:x.bot,difficulty:x.difficulty,
+        seat:x.seat,name:x.name,...(x.title?{title:x.title}:{}),avatar:x.avatar,color:x.color,bot:x.bot,difficulty:x.difficulty,
         ...Object.fromEntries([...goods,"score","cash"].map(k=>[k,x[k]])),
         city:x.city,markers:available(s,x.seat),handCount:x.hand.length,
         covered:!!x.cover,discard:x.discard,grid:x.grid,styles:x.styles,

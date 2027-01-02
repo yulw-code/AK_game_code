@@ -12,8 +12,8 @@ from zipfile import ZipFile
 
 GAME = Path(__file__).resolve().parents[1]
 DIST = GAME.parent / "release"
-WIN = "Frontier-Windows-x64-v0.1.5"
-APK = "Frontier-Android-v0.1.5.apk"
+WIN = "Frontier-Windows-x64-v0.1.6"
+APK = "Frontier-Android-v0.1.6.apk"
 PUBLIC = json.loads((GAME / "web-files.json").read_text(encoding="utf-8-sig"))
 
 

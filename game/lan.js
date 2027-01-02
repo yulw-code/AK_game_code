@@ -2,6 +2,9 @@
   "use strict";
   const {S, $, esc, btn, icon, face, dot, levels, toast} = F;
   const PORT = 37682;
+  const release = F.version || "0.1.6";
+  const validRelease = v => typeof v==="string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][\w.-]{1,32})?$/.test(v) ? v : "";
+  const validCode = code => typeof code==="string" && /^\d{6}$/.test(code) ? code : "";
   const modes = ["open", "easy", "normal", "hard"];
   // The PC game is loaded from a virtual origin in its own WebView. Nothing
   // listens on this origin. Only the packaged top-level page owns the bridge.
@@ -15,7 +18,7 @@
   const seatNumber = n => String(n + 1).padStart(2, "0");
   const short = v => String(v || "").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 64);
   const swatch = n => Number.isInteger(n) && n >= 0 && n < 6 ? n : 0;
-  const me = () => ({name: F.clean(short(S.profile.name)) || "拓荒者", color: swatch(S.profile.color), avatar: swatch(S.profile.avatar)});
+  const me = () => ({name: F.clean(short(S.profile.name)) || "拓荒者", color: swatch(S.profile.color), avatar: swatch(S.profile.avatar), title: short(S.profile.title || "初来乍到").slice(0,16)});
   const host = () => S.me === 0 && !S.remote;
   const currentSeat = () => S.room?.seats?.[S.me];
   const error = (code, message) => Object.assign(new Error(message), {code});
@@ -24,6 +27,16 @@
   // Keep private replies and first-join tickets out of UI state, links and logs.
   let token = "", remembered = null, pending = null;
   let planEdit = null;
+  // A native guest stays on the packaged page. The address is passed to the
+  // native HTTP transport, never used as a WebView navigation target.
+  let remoteURL = "", expectedRoom = "", mismatch = false, lookup = false;
+  const scope = () => F.profileId?.() || "";
+  const lastKey = () => "lan.peer." + scope();
+  function lastPeer() {
+    const v = F.get(lastKey());
+    return v && privateURL(v.url) && v.release===release && /^[a-f0-9]{16}$/.test(v.id) ? v : null;
+  }
+  const versionError = v => Object.assign(error("VERSION", "联机需要相同版本，请核对双方游戏版本。"), {release:validRelease(v)});
   let panel = "hub", ready = false, active = null, saved = null;
   let links = [], address = "", rooms = [], scanning = false, discoveryError = "";
   let draft, seatIndex = 0, qrCache = null;
@@ -55,13 +68,15 @@
   function publicProfile(p) {
     if (!p || typeof p.name !== "string" || !p.name || p.name !== F.clean(short(p.name)) ||
         /[\uD800-\uDFFF]/u.test(p.name) || swatch(p.avatar) !== p.avatar || swatch(p.color) !== p.color) return null;
-    return {name:p.name, avatar:p.avatar, color:p.color};
+    if (p.title!==undefined && (typeof p.title!=="string" || Array.from(p.title).length >16 || /[<>]/.test(p.title) || short(p.title)!==p.title)) return null;
+    return {name:p.name, avatar:p.avatar, color:p.color, title:p.title || "初来乍到"};
   }
   function savedProfile() {
     if (guestOrigin || S.remote || S.firstVisit) return null;
     const p = publicProfile(F.get("profile"));
     return p && p.name === S.profile.name && p.avatar === S.profile.avatar && p.color === S.profile.color ? p : null;
   }
+  let legacyProfile = false;
   function receiveProfile() {
     const hash = location.hash;
     if (!hash?.startsWith(profileTag)) return null;
@@ -71,10 +86,13 @@
       location.replace?.(location.pathname);
       return null;
     }
-    if (!guestOrigin || !privateURL(location.origin) || hash.length > 256) return null;
+    if (!guestOrigin || !privateURL(location.origin) || hash.length > 650) return null;
     try {
       const p = JSON.parse(decodeURIComponent(hash.slice(profileTag.length)));
-      return p && Object.keys(p).length === 3 ? publicProfile(p) : null;
+      // Older packaged clients navigated to the host carrying this fragment.
+      // Do not silently upgrade such a client by executing the host's UI.
+      if (p && publicProfile(p) && p.release!==release) { legacyProfile=true; return null; }
+      return p && Object.keys(p).length===5 && p.release===release ? publicProfile(p) : null;
     } catch { return null; }
   }
   // Strip the fragment before app startup. Import only for this visit. Saving
@@ -85,16 +103,24 @@
     if (!window.crypto?.getRandomValues) throw error("CLIENT", "此浏览器不支持安全随机数，请换用系统浏览器或游戏客户端。");
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b=> b.toString(16).padStart(2, "0")).join("");
   }
+  const credentialKey = id => "lan." + (remoteURL ? scope()+"."+remoteURL+"." : "") + id;
   function credential(id) {
     if (!id || !S.remote) return null;
-    const value = remembered?.room === id ? remembered : F.get("lan." + id);
+    const key = credentialKey(id);
+    const value = remembered?.key === key ? remembered : F.get(key);
     if (value?.room !== id || (!ticketOK(value.token) && !ticketOK(value.ticket))) return null;
     return value;
   }
   function remember(id, data) {
     if (!id || !S.remote) return;
-    remembered = data ? {room:id, ...data} : null;
-    if (!F.set("lan." + id, remembered) && data?.token)
+    const key = credentialKey(id);
+    remembered = data ? {key,room:id,...data} : null;
+    if (remoteURL && data?.token) {
+      const previous = lastPeer();
+      if (previous && previous.id!==id && previous.url===remoteURL) F.set(credentialKey(previous.id),null);
+      F.set(lastKey(),{id,url:remoteURL,name:active?.name||"上次的房间",release});
+    } else if (remoteURL && !data && lastPeer()?.id===id) F.set(lastKey(),null);
+    if (!F.set(key, remembered) && data?.token)
       toast("无法保存席位，请保留本页以便重连。");
   }
   function roomOK(r) {
@@ -107,7 +133,8 @@
   function brief(r) {
     if (!roomOK(r)) throw error("VERSION", "房间资料不兼容，请确认双方使用相同版本。");
     return {id:r.id, name:short(r.name), free:r.phase === "lobby" ? r.free : 0, phase:r.phase, open:r.open,
-      rev:r.rev, version:1, size:r.size, round:Number.isInteger(r.round) ? r.round : 0,
+      rev:r.rev, version:1, release:validRelease(r.release), code:validCode(r.code),
+      gameNo:Number.isSafeInteger(r.gameNo) && r.gameNo>0 ? r.gameNo : 1, size:r.size, round:Number.isInteger(r.round) ? r.round : 0,
       ...(Number.isSafeInteger(r.planRev)&&r.planRev>0?{planRev:r.planRev}:{}),
       ...(r.enterprise===true?{enterprise:true}:{}),...(r.infected===true?{infected:true}:{})};
   }
@@ -128,7 +155,7 @@
     return new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(unavailable()), {once:true});
       if (desktop) {
-        roomWorkerRequested = true;
+        if (body.op!=="lanRequest") roomWorkerRequested = true;
         waiting.set(id, resolve);
         desktop.postMessage({id, body});
       } else {
@@ -138,12 +165,15 @@
   }
   async function api(body, timeout) {
     if (!web) throw error("FILE", "直接打开文件仅支持单机。请从游戏客户端开房。");
+    const destination = remoteURL, guest = guestOrigin || !!destination;
+    if (guest && (legacyProfile || mismatch && body.op!=="hello")) throw versionError("");
+    if (guest) body = {...body, release};
     const controller = new AbortController();
     const abort = setTimeout(()=>controller.abort(), timeout || (body.op === "discover" ? 4800 : 8500));
     let result;
     try {
       if (desktop || android) {
-        result = await nativeRequest(body, controller.signal);
+        result = await nativeRequest(destination ? {op:"lanRequest",url:destination,body} : body, controller.signal);
       } else {
         const res = await fetch("/api", {
           method:"POST", mode:"same-origin", credentials:"same-origin", cache:"no-store",
@@ -155,6 +185,9 @@
       }
     } catch { throw unavailable(); }
     finally { clearTimeout(abort); }
+    if (result?.code==="NETWORK" || result?.code==="NET") throw unavailable();
+    if (guest && (result?.code==="VERSION" || result?.ok===true && (result.release!==release || result.room && result.room.release!==release)))
+      throw versionError(result?.release);
     if (result?.ok !== true) {
       if (result?.ok !== false) throw error("VERSION", "没有收到有效的房间资料，请检查主机版本。");
       // Never print a raw server response, request, or credential in the UI.
@@ -171,7 +204,7 @@
     clearTimeout(timer);
     connecting = false;
     scanID++;
-    scanning = false;
+    scanning = false; lookup = false;
   }
   function schedule() {
     clearTimeout(timer);
@@ -181,7 +214,7 @@
   }
   function retryWelcome(auto) {
     clearTimeout(timer);
-    if (token || !S.remote || leaving || document.hidden || S.screen !== "lan" || panel !== "welcome") return;
+    if (mismatch || token || !S.remote || leaving || document.hidden || S.screen !== "lan" || panel !== "welcome") return;
     timer = setTimeout(() => {
       if (S.modal) retryWelcome(auto);
       else hello(auto);
@@ -239,10 +272,10 @@
     problem = "";
   }
   function record(data) {
-    if (typeof data.local !== "boolean" || (data.local && guestOrigin))
+    if (typeof data.local !== "boolean" || data.local === (guestOrigin || !!remoteURL))
       throw error("VERSION", "主机地址不匹配，请使用房主提供的局域网地址。");
     S.remote = !data.local;
-    S.platform = data.local && ["windows","android"].includes(data.platform) ? data.platform : "web";
+    S.platform = desktop ? "windows" : android ? "android" : data.local && ["windows","android"].includes(data.platform) ? data.platform : "web";
     active = data.room ? brief(data.room) : null;
     saved = data.local && data.save ? {...brief(data.save), canReconnect:data.save.canReconnect === true} : null;
     links = data.local && active?.phase === "lobby" && active.open && Array.isArray(data.links)
@@ -267,7 +300,7 @@
     const seats = room.seats.map((p,i) => {
       if (!p || !["host","guest","bot","open"].includes(p.kind) || typeof p.name !== "string")
         throw error("VERSION", "席位资料不完整，请重新连接。");
-      return {seat:i, name:short(p.name), kind:p.kind, avatar:swatch(p.avatar), color:swatch(p.color),
+      return {seat:i, name:short(p.name), title:short(p.title).slice(0,16), kind:p.kind, avatar:swatch(p.avatar), color:swatch(p.color),
         bot:p.kind === "bot", difficulty:modes.slice(1).includes(p.difficulty) ? p.difficulty : "normal",
         ready:!!p.ready, online:!!p.online, reserved:!!p.reserved};
     });
@@ -281,6 +314,8 @@
       remember(room.id,{token});
     }
     S.room = {...active,seats}; S.me = index; S.mode = "lan";
+    if (data.previousResult) F.previousResult?.(data.previousResult);
+    if (host() && (!prev || prev.phase!==room.phase)) F.rememberHost?.(room.phase!=="end");
     failures = 0; problem = "";
     status();
     if (game) {
@@ -301,14 +336,46 @@
       }
       if (newlyManaged && room.phase !== "end" && !S.modal) F.open("lnManage");
     } else if (panel !== "lobby" || S.screen !== "lan") {
+      S.v = null; S.replay = S.lastReplay = null; S.sheet = ""; S.pick = S.focus = null;
       panel = "lobby"; F.go("lan");
     } else if (changed || presence || restored || oldLinks !== links.join()) repaint();
-    if (prev && !game && index>0 && prev.id===room.id && (prev.planRev||0)!==(room.planRev||0)) {
+    if (prev && !game && index>0 && prev.id===room.id && prev.gameNo!==S.room.gameNo) {
+      toast("房主已发起下一局，请重新准备。",4500);
+    } else if (prev && !game && index>0 && prev.id===room.id && (prev.planRev||0)!==(room.planRev||0)) {
       toast("房主调整了拓荒计划，请查看后重新准备。",5200);
     } else if (restored) toast("连接已恢复");
   }
 
+  function localHub(notice) {
+    reset();
+    active = saved = remembered = null;
+    remoteURL = expectedRoom = "";
+    ready = mismatch = S.remote = false;
+    panel = "hub"; rooms = [];
+    F.go("lan");
+    if (notice) toast(notice,4000);
+    return hello(false);
+  }
+  function blockVersion(v) {
+    mismatch = true;
+    const hostVersion=validRelease(v);
+    problem = "版本不同。房主"+(hostVersion ? " v"+hostVersion : "版本未知")+"，本机 v"+release+"。";
+    if (F.versionMismatch) F.versionMismatch(hostVersion);
+    else toast(problem,4200);
+  }
   function disconnected(err) {
+    if (err.code==="VERSION") {
+      if (remoteURL) {setBusy(false); localHub();}
+      else {reset(); panel="welcome"; F.go("lan");}
+      blockVersion(err.release);
+      return;
+    }
+    if (remoteURL && err.code==="AUTH") {
+      remember(S.room?.id,null);
+      setBusy(false);
+      localHub("席位已失效，请重新进入房间。");
+      return;
+    }
     if (err.code === "AUTH" || (err.code === "CLOSED" && host())) {
       if (err.code === "AUTH") remember(S.room?.id, null);
       reset();
@@ -320,7 +387,8 @@
       return;
     }
     failures++;
-    problem = err.code === "CLOSED" ? "房主已暂停或关闭局域网。重新开放后将自动连接。" : err.message;
+    problem = S.remote && ["NET","CLOSED"].includes(err.code) ?
+      "主机暂不可达，正在重连。如果房主已解散，请离开这桌。" : err.message;
     if (failures === 1) { repaint(); status(); }
   }
   async function poll() {
@@ -344,6 +412,7 @@
     scanning = true; discoveryError = "";
     function refreshList() {
       if ($("ln-discovery")) $("ln-discovery").innerHTML = nearby();
+      if ($("ln-count")) $("ln-count").textContent = scanning ? "搜索中…" : "发现 "+rooms.length+" 个房间";
     }
     refreshList();
     try {
@@ -351,7 +420,9 @@
       if (run !== scanID) return;
       rooms = (Array.isArray(data.rooms) ? data.rooms : []).slice(0,32)
         .filter(r=>roomOK(r) && r.phase === "lobby" && r.open && privateURL(r.url))
-        .map(r=>({...brief(r),url:privateURL(r.url)}));
+        .map(r=>({...brief(r),url:privateURL(r.url)}))
+        .filter((r,i,all)=>i===all.findIndex(x=>x.url===r.url && x.id===r.id));
+      return rooms;
     } catch {
       if (run === scanID) { rooms = []; discoveryError = "搜索失败，仍可直接输入房主地址。"; }
     } finally {
@@ -368,11 +439,16 @@
     try {
       const result = await api({op:"hello"});
       if (run !== generation) return;
+      if (remoteURL && expectedRoom && result.room?.id!==expectedRoom) {
+        if (lastPeer()?.id===expectedRoom) remember(expectedRoom,null);
+        return localHub("房间已解散或发生变化，请重新搜索。");
+      }
+      mismatch=false;
       record(result);
       if (S.remote) {
         panel = "welcome";
         const last = credential(active?.id);
-        if (active?.phase === "lobby" && !last && !carriedProfile && S.firstVisit && F.enterRegistration?.()) return;
+        if (!remoteURL && active?.phase === "lobby" && !last && !carriedProfile && S.firstVisit && F.enterRegistration?.()) return;
         if (S.screen !== "lan") F.go("lan");
         if (auto && last && (last.token || active?.phase === "lobby") && !last.away && !S.modal) return enter();
       } else if (S.screen === "home" && !S.modal ||
@@ -380,6 +456,7 @@
     } catch (e) {
       if (run !== generation) return;
       ready = false; active = saved = null;
+      if (e.code==="VERSION" && S.remote) { blockVersion(e.release); return; }
       problem = S.remote ? e.message : "未连接本机主机，请从客户端启动，或直接输入朋友的局域网地址。";
       if (e.code === "NET" || e.code === "CLOSED") retryWelcome(auto);
     } finally {
@@ -387,7 +464,7 @@
         connecting = false;
         if (S.screen === "lan") {
           repaint();
-          if (ready && !S.remote && !desktop && !android) discover();
+          if (ready && !S.remote && !desktop && !android && !S.modal) discover();
         }
       }
     }
@@ -395,7 +472,7 @@
   async function init() {
     S.remote = guestOrigin;
     // Solo play never starts the room process, even to check for an old save.
-    if (desktop) { S.platform = "windows"; return; }
+    if (desktop || android) { S.platform = desktop ? "windows" : "android"; return; }
     if (S.platform !== "windows") S.platform = web ? "web" : "file";
     if (carriedProfile) S.profile = carriedProfile;
     if (S.remote) { panel = "welcome"; F.go("lan"); }
@@ -428,7 +505,7 @@
     if (busy || leaving) return false;
     const {op} = body;
     const initial = ["create","join","resume","poll"].includes(op);
-    const retiring = op === "leave" || op === "close";
+    const retiring = op === "leave" || op === "disband";
     if (!initial && (!token || !S.room)) return false;
     invalidate();
     setBusy(true);
@@ -443,24 +520,36 @@
       }
       const data = await submit(req, !retiring && op !== "poll");
       if (retiring) {
-        if (op === "leave") remember(S.room.id, S.room.phase === "lobby" ? null : {token,away:true});
+        if (op === "leave") remember(S.room.id, S.room.phase === "playing" ? {token,away:true} : null);
+        else F.rememberHost?.(false);
+        if (remoteURL) {
+          // Return to the packaged hub, keeping a playing seat available for rejoin.
+          setBusy(false);
+          await localHub();
+          return true;
+        }
         record(data);
         reset();
         if (S.remote) { panel = "welcome"; F.go("lan"); }
-        else { F.handlers.home(); toast("房间已挂起，可从局域网联机继续。"); }
+        else { F.handlers.home(); toast("已解散房间，本桌进度已清除。"); }
       } else {
         pending = null;
         accept(data,initial);
         if (op === "act") F.sound?.("piece");
         if (op === "resume" && S.room.seats.some(p=>p.kind === "guest" || p.reserved)) {
           if (S.room.open) toast("已恢复联机。原玩家可以用原地址重新连接。", 4700);
-          else if (S.room.phase !== "lobby") toast("已在本机恢复。需要重连时，请挂起后在大厅选择恢复联机。", 5200);
+          else if (S.room.phase !== "lobby") toast("已在本机恢复。可在房间管理中将离线席位交给电脑。", 5200);
         }
       }
       return true;
     } catch (e) {
       const msg = e.code ? e.message : "无法同步房间，请重试。";
       if (op === "act" && e.code !== "NET") pending = null;
+      if (e.code==="VERSION" && S.remote) {
+        if (initial) {ready=false; blockVersion(e.release); repaint();}
+        else disconnected(e);
+        return false;
+      }
       if (initial) {
         if (e.code === "AUTH" || (op === "join" && !["NET","VERSION"].includes(e.code)))
           remember(active?.id,null);
@@ -485,7 +574,7 @@
     }
   }
   function enter() {
-    if (!active || !ready || busy || !S.remote || token || S.screen !== "lan") return;
+    if (!active || !ready || busy || !S.remote || token || S.screen !== "lan" || mismatch || active.release!==release) return;
     const old = credential(active.id);
     if (old?.token) return write({op:"poll",token:old.token});
     if (active.phase !== "lobby" || !active.open) return;
@@ -515,7 +604,14 @@
       setTimeout(()=>{try { window.close?.(); } catch {}}, confirmed ? 650 : 100);
   }
   async function shutdown() {
-    if (S.platform !== "windows" || !loopback || S.remote || busy || leaving) return;
+    if (S.platform !== "windows" || !loopback || busy || leaving) return;
+    if (S.remote) {
+      if (remoteURL && desktop) {
+        invalidate(); leaving = true;
+        desktop.postMessage({command:"close"});
+      }
+      return;
+    }
     invalidate();
     setBusy(true);
     let liveRoom = !!(S.room || active);
@@ -558,6 +654,7 @@
       F.ask("暂时离开", "未能联系主机。本次只退出当前页面，无法通知房主。稍后可用原设备重连。", "暂离", ()=>{
         if (S.room?.id !== roomId) return;
         if (S.remote) remember(roomId,{token,away:true});
+        if (remoteURL) return localHub();
         reset();
         if (S.remote) { panel = "welcome"; F.go("lan"); hello(false); }
         else F.handlers.home();
@@ -565,15 +662,14 @@
       return;
     }
     const own = host();
-    const body = own ? "保存全桌进度并暂停联机。下次可从联机大厅恢复。" +
-      (phase !== "lobby" && S.room.seats.some(p=>p.kind === "guest" || p.reserved) ? "选择「恢复联机」即可让原玩家重连。" : "") :
+    const body = own ? "所有人都会离开这桌。本桌进度将被清除，玩家档案和已结算的成绩会保留。" :
       phase === "lobby" ? "离开后席位会腾空，其他玩家可以入座。" :
-      phase === "end" ? "本局已结束，房主会保留结算记录。" :
-      "离开后电脑将暂时托管你的席位。使用同一浏览器和地址重连，可以取回控制。";
-    F.ask(own ? "挂起房间" : "离开房间",body,own ? "保存并挂起" : "离开",()=>{
+      phase === "end" ? "离开后将不再参加原桌下一局。" :
+      "离开后电脑将暂时托管你的席位。使用同一设备和档案重连，可以取回控制。";
+    F.ask(own ? "解散房间" : "离开房间",body,own ? "确认解散" : "离开",()=>{
       if (S.room?.id !== roomId || S.room.phase !== phase) return toast("房间状态变了，请重新确认。");
-      return write({op:own ? "close" : "leave"});
-    });
+      return write({op:own ? "disband" : "leave"});
+    },own);
   }
   function manage() {
     if (S.room && !busy) F.open("lnManage");
@@ -583,13 +679,14 @@
     if (busy || leaving) return true;
     if (S.modal) { F.handlers.dismiss(); return true; }
     if (token) { exit(); return true; }
-    if (S.remote) return false; // Native Android back loads its actual loopback URL.
+    if (remoteURL) {localHub();return true;}
+    if (S.remote) return false;
     invalidate();
     if (panel === "create") { panel = "hub"; problem = ""; F.go("lan"); if (!desktop && !android) discover(); }
     else F.handlers.home();
     return true;
   }
-  function navigate(value) {
+  function navigate(value, room = null) {
     if (S.screen !== "lan" || panel !== "hub" || token || busy || leaving || S.remote) return;
     const url = privateURL(value);
     if (!url) {
@@ -598,11 +695,22 @@
       return;
     }
     if (url === privateURL(location.origin)) return hello(false);
-    if (active && !S.remote) return toast("请先返回并挂起本机房间，再加入其他桌。");
+    if (active && !S.remote) return toast("请先返回并解散本机房间，再加入其他桌。");
+    if (room && room.release!==release) return blockVersion(room.release);
+    if (android || desktop) {
+      invalidate();
+      F.open(null);
+      mismatch = false;
+      ready = false; saved = null;
+      remoteURL = url; expectedRoom = room?.id || "";
+      S.remote = true; panel = "welcome";
+      F.go("lan");
+      return hello();
+    }
     const profile = savedProfile();
     invalidate();
     idle();
-    location.assign(profile ? url + profileTag + encodeURIComponent(JSON.stringify(profile)) : url);
+    location.assign(profile ? url + profileTag + encodeURIComponent(JSON.stringify({...profile,release})) : url);
   }
 
   // Views. The lobby and the in-game room panel share the same seat renderer.
@@ -618,15 +726,59 @@
     return btn("lnProfile","",face(p.avatar)+`<span>${esc(p.name)}</span>`+icon("edit"),
       "ln-person",false,"编辑玩家档案 · "+p.name);
   }
+  const city = `<svg class="ft-scene" viewBox="0 0 340 190" preserveAspectRatio="none" aria-hidden="true">
+    <circle cx="240" cy="78" r="69" fill="#fff5ce" opacity=".7"/>
+        <g fill="none" stroke="#212b29" stroke-width=".8" opacity=".37">
+          <path d="M0 46h94l14 14h189l43-32M0 116h54l71-71h97l19-19h99M0 52h80l82 82h178" stroke-dasharray="3 4"/>
+          <circle cx="240" cy="78" r="78" stroke-dasharray="2 4"/>
+        </g>
+        <path d="M0 115l52-35 24 4 14-6 43 12 25 25 43-39 24 17 14-5 40 14 24-17 37-13v118H0" fill="#b47b27" opacity=".43"/>
+        <path d="M0 142l42-27 24 3 30-15 55 29 50-18 19 3 19-10 27 4 45-17 29 14v82H0" fill="#6f6034" opacity=".68"/>
+        <g fill="#414032" stroke="#414032" stroke-width="1.6">
+          <path d="M40 93v47m-14-37l14-11 19 8m-25-2v9m17-10v9m250-30v56m-11-47l11-10 16 10m-21-6v10m16-10v10" fill="none"/>
+          <path d="M0 96q18 13 33 9m17-1q120 49 246-16m14 0q16 11 30 4" fill="none" stroke-width=".8"/>
+        </g>
+        <g fill="#242a29">
+          <path d="M72 120l17-14 9 1 5-19h25V72h14V52h20v41h14V60h27v38h8V76h14v32h15v8l25 5-18 20H92z"/>
+          <path d="M136 73V42h6v31m5-20V22h2v30m4-19h21v2h-21m13 42V44h4v30m15-12V30h8v30m-13-27h17v3h-17m16 28V18h2v45m31 47V55h8v46m9 12V70h6v42M105 98V68h6v30"/>
+          <path d="M96 110h-9v-8h35v10m39-50h45v4h-45m-29-16h33v6h-33m74 27h39v4h-39"/>
+          <path d="M66 116h204l-7 9H78zM97 139h144l-9 15H108z"/>
+          <g stroke="#242a29" stroke-width="2" fill="none"><path d="M113 87l33-31m0-17h15m32 6l42 37m-36-43l34 27m-53-7l-31-30M92 100V79m-8 11h18m34-49h19"/></g>
+          <path d="M149 23l-22-4v10l22 1" fill="#bc502c"/>
+          <g fill="#f5c542">
+            <path d="M148 61h7v3h-7zm0 6h7v3h-7zm33 10h17v2h-17zm0 5h17v2h-17zm0 5h17v2h-17zM110 93h12v4h-12zm26-16h2v14h-2zM83 122h171v2H83zm25 15h119v1H108z"/>
+            <path d="M126 106h63m12 0h38m-79-10h-26" fill="none" stroke="#f5c542" stroke-width="4" stroke-dasharray="6 3"/>
+          </g>
+          <g stroke="#242a29" stroke-width="9" fill="none"><rect x="87" y="142" width="75" height="19" rx="9"/><rect x="177" y="142" width="73" height="19" rx="9"/></g>
+          <path d="M0 154l30-10 36 8 18 9 100-2 49 2 13-7 21 6 55-25 18 4v51H0"/>
+        </g>
+        <path d="M6 168l51-3 38 5m154-1 44-11 15 1 32-12" fill="none" stroke="#f5c542" stroke-width="1" opacity=".7"/>
+  </svg>`;
   function header() {
-    const title = panel === "hub" ? "局域网联机" : panel === "create" ? "创建房间" :
-      panel === "lobby" ? S.room.name : active && active.phase !== "lobby" ? "房间重连" : "加入房间";
-    const label = panel === "create" ? "返回" : token ? (host() ? "挂起" : "离开") : S.remote ? "返回本机" : "主菜单";
-    return `<header class="ln-head">
-      ${action("Back","back",label,"ln-glass")}
-      <h1>${esc(title)}</h1>
-      <div class="ln-tools">${panel === "hub" ? identity() : ""}${btn("help","3",icon("help"),"ln-glass ln-help",false,"局域网指南")}</div>
+    const lobby = panel==="lobby";
+    const title = panel==="create" ? "创建房间" : panel==="welcome" ? active && active.phase!=="lobby" ? "房间重连" : "来访登记" : "游城拓荒";
+    const back = lobby ? "" : btn("lnBack","",icon("back"),"ft-back",false,panel==="hub"?"返回主菜单":"返回");
+    const profile = btn("lnProfile","",icon("edit")+"玩家名片","ft-ghost");
+    const news = btn("changelog","","<svg class=\"icon\" fill=\"none\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M5 17h14l-2-4V9a5 5 0 0 0-10 0v4zM10 20q2 2 4 0M12 4V2\"/></svg>版本更新","ft-ghost");
+    return `<header class="ft-head">
+      <div class="ft-inline">${back}<div class="ft-brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><path fill="currentColor" d="M3 33h34l-6-9h-7l4 5H11l9-16 4 7h7L20 2zM16 26h8l-4-7z"/></svg>
+        <div>${title}<small>FRONTIER　/　LAN</small></div></div>
+      </div>
+      <div class="ft-inline">${profile}${F.handlers.changelog ? news : ""}
+        ${btn("help","3",icon("help"),"ft-back",false,"局域网指南")}</div>
     </header>`;
+  }
+  function poster(label,title,caption,bar,extra="") {
+    return `<section class="ft-poster">
+      <div class="ft-poster-top">
+        <div class="ft-label">${esc(label)}</div>
+        <h1 title="${esc(title)}">${esc(title)}</h1>
+        ${caption}
+      </div>
+      <div class="ft-visual">${city}</div>${extra}
+      <div class="ft-invite">${bar}</div>
+    </section>`;
   }
   function paper(title, content, extra = "", cls = "") {
     return `<section class="ln-paper ${cls}"><header class="ln-ribbon"><h2>${esc(title)}</h2>${extra}</header>
@@ -635,52 +787,93 @@
   function note(text, attention=false) {
     return text ? `<p class="ln-note${attention ? " ln-warn" : ""}" role="status">${esc(text)}</p>` : "";
   }
-  function manual() {
-    return `<div class="ln-join">
-      <label for="ln-address">输入房主地址</label>
-      <div class="ln-inline"><input id="ln-address" type="text" inputmode="url" placeholder="192.168.1.8:37682" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="48" value="${esc(address)}">
-      ${action("Go","next","连接","gold")}</div>
-      ${note("可粘贴完整地址。省略端口时使用 37682。")}
-    </div>`;
+  let manualCode = "", joinProblem = "";
+  function joinDialog(isCode) {
+    const label=isCode?"六位数字房间码":"房主的局域网地址";
+    const id=isCode?"ln-digits":"ln-address";
+    const value=isCode?manualCode:address;
+    return F.dialog(isCode?"输入房间码":"地址加入",`<div class="ln-join">
+      <label for="${id}">${label}</label>
+      <input id="${id}" type="text" inputmode="${isCode?"numeric":"url"}" placeholder="${isCode?"000 000":"192.168.1.8:37682"}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="${isCode?12:48}" value="${esc(value)}">
+      ${note(isCode?"房间码仅限同一局域网。请让房主保持房间开放。":"可粘贴完整地址。省略端口时使用 37682。也可以直接用手机相机扫码，在浏览器中加入。")}
+      ${note(joinProblem,true)}
+    </div>`,btn("dismiss","","取消","plain")+action(isCode?"Lookup":"Go","next",lookup?"搜索中…":"加入房间","gold",lookup),"compact ln-modal ft-dialog");
+  }
+  F.dialogs.lnManual = () => joinDialog(false);
+  F.dialogs.lnCode = () => joinDialog(true);
+  function openJoin(code) {
+    if (token || busy || active || S.remote || panel!=="hub" || S.screen!=="lan") return;
+    address = manualCode = joinProblem = ""; lookup=false;
+    F.open(code?"lnCode":"lnManual");
+    $(code?"ln-digits":"ln-address")?.focus();
+  }
+  async function findCode() {
+    if (!atHub() || lookup || S.modal!=="lnCode") return;
+    const digits = ($("ln-digits")?.value ?? manualCode).replace(/\s/g,"");
+    if (!validCode(digits)) {
+      joinProblem="请输入房主提供的六位数字房间码。"; F.overlay(); return;
+    }
+    lookup = true; manualCode = digits; joinProblem = "";
+    F.overlay();
+    const found = await discover();
+    lookup = false;
+    if (!atHub() || S.modal!=="lnCode") return;
+    const matches = (found || []).filter(r=>r.code===digits);
+    const unique = new Set(matches.map(r=>r.id));
+    if (unique.size===1) {
+      F.open(null);
+      return navigate(matches[0].url,matches[0]);
+    }
+    joinProblem=matches.length?"多个房间使用这个号码，请核对房主地址后从列表加入。":
+      discoveryError || "附近没有找到这桌，请核对房间码或使用地址加入。";
+    F.overlay();
   }
   function nearby() {
-    const message = !web ? "文件模式无法自动搜索，请直接输入房主地址。" : !ready ?
+    const message = !web ? "文件模式无法搜索，请直接输入房主地址。" : !ready ?
       (connecting ? "正在连接本机…" : "可手动连接房主。") :
-      scanning ? "正在搜索附近房间…" : discoveryError || "暂未发现房间。请确认房主已开放局域网。";
-    return `<div class="ln-inline ln-discover-title"><h3>附近房间</h3>
-      ${web ? action("Scan","load",scanning || connecting ? "搜索中" : "刷新","ln-link",scanning || connecting) : ""}
-      </div><div class="ln-rooms" role="status">${rooms.length ? rooms.map(r=>
-        btn("lnVisit",r.url,`<span class="ln-room-info"><b>${esc(r.name)}</b><small>${esc(summary(r))} · ${esc(textAddress(r.url))}</small></span>`
-         + `<span class="ln-access">${hasSeat(r) ? "进入" : "查看"}${icon("next")}</span>`,"ln-nearby")).join("") :
-        `<div class="ln-empty">${icon("lan")}<span>${esc(message)}</span></div>`}</div>`;
+      scanning ? "正在搜索附近房间…" : discoveryError || "暂未发现房间，请确认房主已开放局域网。";
+    return `<div class="ft-line"><h2>附近的房间</h2>
+      ${web ? action("Scan","load",scanning || connecting ? "搜索中" : "刷新","ft-outline",scanning || connecting || lookup) : ""}
+      </div><div class="ft-rooms" role="status">${rooms.length ? rooms.map(r=>{
+        const same = r.release === release;
+        const details = [r.code,r.size-r.free+" / "+r.size+" 人",F.plans?.name(r)||"铸基者",r.release?"v"+r.release:"版本未知"].filter(Boolean).join(" · ");
+        return btn("lnVisit",r.url,`<span class="ft-name"><b>${esc(r.name)}</b><small>${esc(details)}</small>
+          <small class="ft-url">${esc(textAddress(r.url))}</small></span><span class="ft-access">${same?(hasSeat(r)?"加入":"查看"):"版本不同"}</span>`,
+          "ft-near"+(same?"":" ft-conflict"),!!active);
+      }).join("") :
+        `<div class="ft-empty">${icon("lan")}<span>${esc(message)}</span></div>`}</div>`;
   }
+  const owns = () => F.ownsRecovery?.()!==false;
   function hub() {
     const old = active || saved;
-    const profile = savedProfile();
-    const notice = profile ? note("连接后将沿用游戏昵称「"+profile.name+"」、头像和棋子颜色。入座前可以修改。") : "";
     const restoreLan = !active && saved?.canReconnect;
-    const paused = old ? `<div class="ln-last"><small>${active ? "本机正在托管" : "上次挂起"}</small><b>${esc(old.name)}</b>
-      <span>${esc(summary(old))}${restoreLan ? " · 仅原玩家可重连" : ""}</span>
-      <div class="ln-restore">${restoreLan ? action("Resume","lan","恢复联机","gold",false,"1") : ""}
-        ${action("Resume","load",active ? "返回房间" : restoreLan ? "仅本机恢复" : "恢复房间",restoreLan ? "ln-glass" : "gold")}</div></div>` : "";
-    const local = `<div class="ln-host-intro"><div class="ln-insignia">${icon("people")}</div>
-      <h2>在本机开桌</h2><p>邀同一网络的朋友入座，<br>空位可由电脑补齐。</p></div>
-      ${paused}
-      ${!web ? note("当前为文件模式。使用 Windows 或安卓客户端可以开房。") :
-        active ? note("挂起当前房间后，可以创建或加入另一桌。") :
-        ready ? action("New","plus","创建房间",old ? "ln-glass" : "gold") :
-        action("Refresh","load",connecting ? "正在连接…" : "重试连接","ln-glass",connecting)}
-      ${note(problem,true)}`;
-    return `<div class="ln-layout ln-hub"><section class="ln-host">${local}</section>
-      ${paper("加入朋友",`<div id="ln-discovery">${nearby()}</div>${manual()}${notice}`, '<small>同一局域网</small>',"ln-find")}
-    </div>`;
+    const peer = !old && (desktop||android) && lastPeer();
+    const recovery = old ? `<div class="ft-restore"><b>${active?"本机正在托管":"意外中断"} · ${esc(old.name)}</b>
+      <small>${esc(summary(old))}</small>
+      <div class="ft-actions">${!owns() ? note("切换回开桌时的玩家档案才能恢复。") :
+        (restoreLan ? action("Resume","lan","恢复联机","ft-primary",false,"1") : "")+
+        action("Resume","load",active?"返回房间":restoreLan?"仅本机恢复":"恢复房间","ft-outline")+
+        (!active?action("Forget","","散桌","ft-outline"):"")}</div></div>` :
+      peer ? `<div class="ft-line ft-restore"><b>${esc(peer.name)}</b>${action("Reconnect","load","重连上桌","ft-outline")}${btn("lnForgetPeer","",icon("close"),"ft-back",false,"清除重连记录")}</div>` : "";
+    const intro = poster("LOCAL NETWORK","局域网大厅","<p>同一网络，附近入座</p>",
+      `<span class="ft-inline">${icon("lan")}局域网</span><small id="ln-count">发现 ${rooms.length} 个房间</small>`);
+    const create = !web || active ? "" : ready ? action("New","plus","创建房间","ft-primary",!!old&&!owns()) :
+      action("Refresh","load",connecting?"正在连接…":"重试连接","ft-primary",connecting);
+    return `<div class="ft-interior">${intro}<section class="ft-board">
+      <div id="ln-discovery">${nearby()}</div>${recovery}
+      ${note(problem,true)}
+      <div class="ft-actions">
+        ${!active ? action("Manual","","地址加入","ft-outline")+(web?action("Code","","输入房间码","ft-outline",!ready):""):""}
+        ${create}
+      </div>
+    </section></div>`;
   }
   function welcome() {
     const last = credential(active?.id);
     const reconnectOnly = active && active.phase !== "lobby";
     const canJoin = ready && active?.open && (last?.token || (!reconnectOnly && (last?.ticket || hasSeat(active))));
     const label = last?.token ? "回到原席位" : last?.ticket ? "重试入座" : "加入房间";
-    const explanation = !ready ? (connecting ? "正在连接房主…" : "请确认房主已开放局域网。") :
+    const explanation = !ready ? (connecting ? "正在连接房主…" : mismatch?"请与房主使用相同的游戏版本。":"请确认房主已开放局域网。") :
       !active?.open ? "请等待房主开放房间。" :
       last?.token ? "已在此设备找到你的席位，可恢复连接。" :
       active.phase === "end" ? "对局已经结束，原玩家可以重连查看结算。" :
@@ -691,7 +884,7 @@
     const main = `<div class="ln-welcome">
       <div class="ln-insignia">${icon("lan")}</div>
       <h2>${esc(active?.name || "连接房间")}</h2>
-      <span>${active ? esc(summary(active)) + " · " : ""}${esc(location.host)}</span>
+      <span>${active ? esc(summary(active)) + " · " : ""}${esc(remoteURL ? textAddress(remoteURL) : location.host)}</span>
       ${last || reconnectOnly ? "" : identity(true)}
       <p>${esc(explanation)}</p>
       ${note(problem,true)}
@@ -734,33 +927,32 @@
   }
   function seats() {
     const canEdit = host() && S.room.phase !== "end";
-    return `<ol class="ln-seats">${S.room.seats.map((p,n)=>{
-      const free = p.kind === "open";
-      const flag = !free && (p.bot || (p.online && p.ready)) ? " ln-ok" : "";
-      const editable = canEdit && n>0;
+    return `<ol class="ft-seats">${S.room.seats.map((p,n)=>{
+      const free = p.kind==="open";
+      const checked = !free && !p.bot && p.kind!=="host" && p.online && p.ready;
+      const role = p.kind==="host"?"房主":p.bot&& !p.reserved?"电脑":"玩家";
+      const note = free ? "等待朋友或添加电脑" :
+        [role+(S.me===n?" · 你":""),p.title,F.colorNames[p.color]+"棋"].filter(Boolean).join(" · ");
       const title = p.name + (p.reserved ? " · 托管" : "");
-      return `<li class="ln-seat${free ? " ln-vacant" : ""}">
+      const state = p.kind==="host" ? "在线" : seatStatus(p);
+      const tone = [2,5].includes(p.color) ? "#172322" : "#fff";
+      return `<li class="ft-row${free?" ft-vacant":""}">
+        <span class="ft-badge" style="background:${free?"#707977":F.colors[p.color]};color:${free?"white":tone}">${seatNumber(n)}</span>
         ${free ? `<span class="ln-blank">${icon("people")}</span>` : face(p.avatar)}
-        <div class="ln-who"><div>${free ? `<span class="ln-seat-no">${seatNumber(n)}</span>` : dot(p)}
-        <b>${esc(title)}</b>${S.me===n ? '<small>你</small>' : ""}</div>
-        <span class="ln-seat-state${flag}">${p.bot ? icon("bot") : ""}${esc(seatStatus(p))}</span></div>
-        ${editable ? action("Seat","edit",free ? "设席" : "调整","ln-seat-button",!!failures,n) : ""}
+        <div class="ft-name"><b title="${esc(title)}">${esc(title)}</b><small>${esc(note)}</small></div>
+        <span class="ft-role${!checked&&p.kind!=="host"&&!p.bot?" ft-wait":""}">${checked ? icon("tick") : ""}${esc(state)}</span>
+        ${canEdit&&n>0 ? btn("lnSeat",n,icon(free?"plus":"edit"),"ft-edit",!!failures,free?"分配席位 "+seatNumber(n):"调整席位 "+seatNumber(n)) : ""}
       </li>`;
     }).join("")}</ol>`;
   }
   const inLobby = () => host() && S.screen === "lan" && panel === "lobby" && S.room?.phase === "lobby";
+  const displayCode = room => room.code ? room.code.slice(0,3)+" "+room.code.slice(3) : "—";
   function lobbyInvite() {
-    if (!inLobby()) return "";
-    const open = S.room.open;
-    return `<div class="ln-invite">
-      <div class="ln-inline"><h3>联机邀请</h3>${action("Toggle","",open ? "关闭局域网" : "开放局域网","ln-link",!!failures,open ? "0" : "1")}</div>
-      ${!open ? note("房间仅在本机可用。开放后朋友可以搜索或扫码加入。") :
-        !links.length ? note("没有可用的内网地址，请检查 Wi-Fi 后重新开放。",true) :
-        `<div class="ln-address"><span>${esc(textAddress(links[0]))}</span>
-        ${btn("lnCopy",0,icon("copy"),"ln-link",false,"复制房间地址")}
-        ${action("QR","expand","二维码","ln-seat-button",false,"0")}</div>
-        ${note(links.length>1 ? "本机有多个地址，可在二维码中切换。" : "朋友可扫码或在浏览器打开此地址。")}`}
-    </div>`;
+    const room = S.room;
+    if (!room.open) return `<span>仅本机可见</span>${host()?action("Toggle","lan","开放局域网","ft-ghost",!!failures,"1"):""}`;
+    const code = `<div><small>局域网房间码</small><strong>${displayCode(room)}</strong></div>`;
+    return code + (host() ? action("QR","expand","邀请好友","ft-ghost",!!failures,"0") :
+        `<span class="ft-inline">${icon("lan")}${failures?"重连中":"已连接"}</span>`);
   }
   function connection() {
     return !failures ? "" : `<div class="ln-alert">${note(problem || "连接中断，正在重试。",true)}
@@ -769,25 +961,34 @@
   function lobby() {
     const room = S.room, own = host(), self = currentSeat();
     const startable = room.seats.every(p=>p.kind!=="open" && p.ready && p.online);
-    const reason = room.free ? "还有 " + room.free + " 个空位，等待朋友或添加电脑。" :
-      startable ? "玩家已到齐，可由房主开始对局。" : "等待所有真人上线并准备。";
-    const commands = own ? action("Start","play","开始对局","gold",!startable || !!failures) :
-      action("Ready",self.ready ? "close" : "tick",self.ready ? "取消准备" : "准备",self.ready ? "plain" : "gold",!!failures,self.ready ? "0" : "1");
-    return `<div class="ln-layout ln-lobby">${paper("玩家席位",
-      connection()+seats()+`<div class="ln-start"><span>${esc(reason)}</span>${commands}</div>`,
-      `<small>${room.size-room.free} / ${room.size} 人</small>`)}
-      <section class="ln-side"><div class="ln-inline"><h2>${room.size} 人桌</h2>
-        <span class="ln-state${room.open && !failures ? " ln-active" : ""}">${failures ? "重连中" : room.open ? "局域网开放" : "仅本机"}</span></div>
-        ${F.plans?btn("lnPlan","",`<span><small>拓荒计划</small><b>${F.plans.name(room)}</b></span><span>${own?"调整":"查看"}${icon(own?"edit":"next")}</span>`,"ln-plan",false,own?"调整拓荒计划":"查看拓荒计划"):""}
-        ${note((F.plans?.hand(room)||"固定五张起手")+" · "+(room.size===2 ? "双人变体" : room.size+" 人地图")+" · 8 回合 · 第 "+(8-room.size)+" 回合开放红区")}
-        ${own ? lobbyInvite() : `<div class="ln-invite"><h3>已入座</h3>${note("准备后等待房主开始。断线时请使用同一设备、浏览器和地址重连。")}</div>`}
-        ${note(own ? "本机自动保存。联机时请让游戏保持在前台。" : "进度由房主保存。")}
-      </section></div>`;
+    const bots = room.seats.filter(p=>p.bot).length;
+    const humans = room.size - room.free - bots;
+    const reason = room.free ? "还有 "+room.free+" 个空位，"+(own?"可点 ＋ 添加电脑。":"等待其他玩家。") :
+      startable ? "全员就绪，等待房主开局。" : "等待所有真人上线并准备。";
+    const command = own ? action("Start","play","开始游戏","ft-primary",!startable || !!failures) :
+      action("Ready",self.ready?"close":"tick",self.ready?"取消准备":"准备入局",self.ready?"ft-outline":"ft-primary",!!failures,self.ready?"0":"1");
+    const plan = F.plans ? btn("lnPlan","",esc(F.plans.name(room))+icon(own?"edit":"next"),"ft-plan",false,own?"调整拓荒计划":"查看拓荒计划") : "铸基者";
+    const caption = `<div class="ft-inline">${plan}<span>· ${room.size} 人桌</span></div>`;
+    const network = own && room.open ? `<div class="ft-line ft-network">
+      <span>${links.length ? esc(textAddress(links[0])) : "请检查无线网络"}</span>
+      ${action("Toggle","","关闭局域网","ft-link",!!failures,"0")}</div>` : "";
+    const card = poster("TABLE　/　"+String(room.size).padStart(2,"0"),room.name,caption,lobbyInvite(),network);
+    return `<div class="ft-interior">${card}<section class="ft-board">
+      <div class="ft-line"><h2>入座名单</h2><small>${humans} 位玩家 · ${bots} 位电脑</small></div>
+      ${connection()}${seats()}
+      <div class="ft-bottom">
+        <small>${esc(reason)}</small>
+        <div class="ft-actions">${action("Leave","",own?"解散房间":"离开房间","ft-outline")}${command}</div>
+      </div>
+    </section></div>`;
   }
   F.pages.lan = () => {
     if (panel === "quit") return `<section class="ln-page ln-quit"><div>${icon("save")}<h1>${quitConfirmed?"游戏已退出":"本机服务已断开"}</h1><p>${quitConfirmed?"可以关闭此窗口。":"已写入的单机存档保留在这台设备上。可以关闭此窗口，重新启动游戏。"}</p></div></section>`;
-    return `<section class="ln-page" aria-busy="${busy}">${header()}
-      <div class="ln-scroll" id="ln-scroll">${({hub,create:createPage,welcome,lobby})[panel]()}</div>
+    const footer = panel==="hub" || panel==="lobby" ? `<footer class="ft-foot">
+      <span>${panel==="lobby"?"临时牌桌　·　散桌后不保留牌局":"玩家名片保存在本机"}</span><span>本机 v${esc(release)}</span>
+    </footer>` : "";
+    return `<section class="ln-page ft" aria-busy="${busy}">${header()}
+      <div class="ln-scroll" id="ln-scroll">${({hub,create:createPage,welcome,lobby})[panel]()}</div>${footer}
     </section>`;
   };
 
@@ -797,14 +998,14 @@
   F.dialogs.lnManage = () => {
     const held = currentSeat()?.reserved && S.room.phase !== "end";
     const own = host();
-    const guidance = !own ? "房主负责保存进度。用原设备和地址重连，可继续使用自己的席位。" :
-      S.room.open ? "开局后仅原玩家能重连。挂起后可在联机大厅恢复。" :
-      S.room.seats.some(p=>p.kind === "guest" || p.reserved) ? "当前仅本机。如需原玩家重连，请先挂起，再到大厅选择「恢复联机」。" :
-      "本桌只有房主和电脑。挂起后可在联机大厅恢复。";
+    const guidance = !own ? "用原设备、档案和地址重连，可继续使用自己的席位。" :
+      S.room.open ? "开局后仅原玩家能重连。解散后本局进度将清除。" :
+      "当前仅本机。解散后本局进度将清除。";
     const reclaim = held ? `<div class="ln-alert">${note("你的席位正由电脑托管。")}
       ${action("Reclaim","people","取回控制","gold",!!failures,S.me)}</div>` : "";
     return F.dialog("房间管理",connection()+reclaim+seats()+note(guidance),
-      action("Leave","exit",failures ? "暂离" : own ? "挂起房间" : "离开房间")+
+      action("Leave","exit",failures ? "暂离" : own ? "解散房间" : "离开房间")+
+      (own&&S.room.phase==="end"?action("Rematch","load","原桌再来一局","plain",!!failures):"")+
       btn("dismiss","","返回牌桌","gold"),"ln-modal",S.room.name);
   };
   F.dialogs.lnSeat = () => {
@@ -816,7 +1017,7 @@
     }).join("");
     const explain = lobby ? s.kind === "guest" ? "更换席位会移出当前玩家，需要对方重新加入。" :
       "选择真人空位，或为此席单独设置电脑难度。" :
-      s.reserved && !S.room.open ? "此席为原玩家保留。如需重连，请先挂起，再到大厅恢复联机。" :
+      s.reserved && !S.room.open ? "当前仅本机，原玩家无法重连。可调整电脑难度继续游戏。" :
       s.reserved ? "原玩家仍可用同一设备重连。你也可以将控制权交还给对方。" :
       s.bot ? "本局可以调整此席的电脑难度。" : "交给电脑后将保留原玩家的身份和席位。";
     return F.dialog("席位 "+seatNumber(seatIndex)+" · "+s.name,
@@ -841,9 +1042,9 @@
     if (qrIndex >= links.length) qrIndex = 0;
     const url = links[qrIndex];
     const choices = links.length > 1 ? `<div class="ln-tabs">${links.map((_,i)=>choice("QR",i,"地址 "+(i+1),i===qrIndex)).join("")}</div>` : "";
-    return F.dialog("扫码加入",url ?
+    return F.dialog("邀请好友 · "+displayCode(S.room),url ?
       `<div class="ln-qr"><div class="ln-code">${codeFor(url)}</div><div class="ln-qr-caption">
-      ${choices}<b>${esc(textAddress(url))}</b>${note("同一局域网的朋友可用手机扫码，或在浏览器打开此地址。")}</div></div>` :
+      ${choices}<b>${esc(textAddress(url))}</b>${note("同一网络的朋友可在多人游戏里输入六位房间码，也可用手机相机扫码，在浏览器中加入。")}</div></div>` :
       note("当前没有可用的局域网地址。",true),
       action("Parent","back","返回")+action("Copy","copy","复制地址","gold",!url,qrIndex),
       "ln-modal ln-qr-dialog",S.room.name);
@@ -951,12 +1152,46 @@
       levels:draft.levels.slice(0,draft.size-1)};
     const create = () => S.screen === "lan" && panel === "create" && !active && !token && write(body);
     if (!saved) return create();
-    F.ask("替换已挂起的房间","本机只保留一桌联机存档。新建后将覆盖「"+saved.name+"」，原进度无法找回。","替换并创建",create,true);
+    if (!owns()) return toast("请切换回原档案后再解散这桌。");
+    F.ask("替换中断的牌桌","创建新房间后将清除「"+saved.name+"」的临时进度。","替换并创建",create,true);
   }
   const atHub = () => ready && !S.remote && !token && !S.room && S.screen === "lan" && panel === "hub";
+  function profileChanged() {
+    if (token && S.room?.phase==="lobby" && !busy && !leaving) return write({op:"profile",profile:me()});
+  }
+  function rematch() {
+    if (!host() || !token || S.room?.phase!=="end" || failures || busy || leaving) return;
+    return write({op:"rematch"});
+  }
+  // Startup recovery runs only on explicit consent, leaving solo play and
+  // registration independent of the room process. Never discard by stale ID.
+  async function recovery(open,discard=false) {
+    if (token || S.remote || busy || leaving || !["home","lan"].includes(S.screen)) return false;
+    if (!owns()) {toast("请切换回开桌时的玩家档案。");return false;}
+    const oldID = saved?.id;
+    if (!atHub()) await F.lan.open();
+    if (!atHub() || !owns()) return false;
+    const prior = active || saved;
+    if (!prior) {F.rememberHost?.(false);toast("未找到可恢复的牌桌。");return false;}
+    if (!discard) return resume(open && !active && saved.canReconnect ? "1" : "");
+    if (oldID && oldID!==prior.id) {toast("中断的牌桌已更换，请重新确认。");return false;}
+    setBusy(true);
+    invalidate();
+    try {
+      const request = {op:"disband",roomId:prior.id};
+      if (active) request.token = (await api({op:"resume",roomId:prior.id})).token;
+      record(await api(request));
+      F.rememberHost?.(false);
+      F.handlers.home();
+      toast("已清除中断的牌桌。");
+      return true;
+    } catch (e) {toast(e.message); return false;}
+    finally {setBusy(false);}
+  }
   function resume(value) {
     const old = active || saved;
     if (!atHub() || !old) return;
+    if (!owns()) return toast("请切换回开桌时的玩家档案。");
     if (value === "1" && (active || !saved.canReconnect)) return;
     return write({op:"resume",roomId:old.id,...(value === "1" ? {open:true} : {})});
   }
@@ -978,12 +1213,29 @@
     lnProfile:()=>F.handlers.profile(),
     lnRefresh:()=>hello(false),
     lnScan:()=>ready ? discover() : hello(false),
+    lnCode:()=>openJoin(true), lnManual:()=>openJoin(false), lnLookup:findCode,
     lnGo:()=>navigate($("ln-address")?.value ?? address),
-    lnVisit:value=>{if (rooms.some(r=>r.url === value)) navigate(value);},
+    lnVisit:value=>{
+      const room = rooms.find(r=>r.url===value);
+      if (room) return navigate(value,room);
+    },
+    lnForget:()=>{ if (atHub() && saved && !active && owns()) F.ask("解散中断的牌桌","将清除「"+saved.name+"」的临时进度。","确认解散",()=>recovery(false,true),true); },
+    lnForgetPeer:()=>{
+      const peer = lastPeer();
+      if (!atHub() || !peer) return;
+      F.ask("清除重连记录","清除后将无法取回这桌的原席位。","确认清除",()=>{
+        if (!atHub() || peer.id!==lastPeer()?.id) return;
+        F.set("lan."+scope()+"."+peer.url+"."+peer.id,null);
+        F.set(lastKey(),null);
+        repaint();
+      },true);
+    },
+    lnReconnect:()=>{const peer=lastPeer();if (peer && atHub()) return navigate(peer.url,peer);},
+    lnRematch:rematch,
     lnEnter:enter, lnCreate:makeRoom, lnManage:manage, lnRetry:poll, lnLeave:exit,
     lnCopy:copyAddress, lnParent:parentPanel, lnReclaim:reclaim,
     lnNew:()=>{
-      if (!atHub() || active) return;
+      if (!atHub() || active || (saved && !owns())) return;
       invalidate();
       draft = {name:"",size:[2,3,4].includes(S.size) ? S.size : 2,levels:["open","normal","normal"],open:false,...F.plans?.read()};
       panel = "create"; problem = ""; F.go("lan");
@@ -1008,7 +1260,7 @@
     }),
     lnAssign:v=>hostAction(()=>setSeat(v)),
     lnQR:v=>hostAction(()=>{
-      if (inLobby() && S.room.open && links[+v]) {qrIndex=+v;F.open("lnQR");}
+      if (inLobby() && S.room.open && (+v===0 || links[+v])) {qrIndex=+v;F.open("lnQR");}
     }),
     lnStart:()=>hostAction(()=>inLobby() && !S.modal && write({op:"start",planRev:S.room.planRev||0})),
     lnReady:v=>token && !host() && S.room.phase==="lobby" && !S.modal && write({op:"ready",ready:v==="1",planRev:S.room.planRev||0})
@@ -1016,9 +1268,12 @@
   document.addEventListener("input",({target})=>{
     if (target.id === "ln-name" && draft) draft.name = target.value;
     if (target.id === "ln-address") address = target.value;
+    if (target.id === "ln-digits") manualCode = target.value;
   });
   document.addEventListener("keydown",e=>{
-    if (S.modal || S.screen !== "lan" || busy || e.key !== "Enter" || e.isComposing || e.repeat) return;
+    if (S.screen !== "lan" || busy || e.key !== "Enter" || e.isComposing || e.repeat) return;
+    if (e.target.id === "ln-digits" && S.modal==="lnCode") {e.preventDefault();findCode();return;}
+    if (S.modal && S.modal!=="lnManual") return;
     if (e.target.id === "ln-address") { e.preventDefault(); navigate(e.target.value); }
     if (e.target.id === "ln-name") { e.preventDefault(); makeRoom(); }
   });
@@ -1037,5 +1292,6 @@
     roomWorkerRequested = false;
     desktop.postMessage({command:"idle"});
   }
-  F.lan = {init,open,back,exit,manage,shutdown,act,idle};
+  F.lan = {init,open,back,exit,manage,shutdown,act,idle,rematch,profileChanged,
+    appGuest:()=>!!remoteURL, recover:(open=true)=>recovery(open), discard:()=>recovery(false,true)};
 })(window.FrontierUI);

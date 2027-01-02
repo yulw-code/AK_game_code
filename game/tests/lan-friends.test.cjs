@@ -70,7 +70,7 @@ async function table(t,{seed=1,enterprise=false,guestName="朋友"}={}) {
     assert.equal(i,FRIEND);
     const post = () => fetch(origin+"/api",{
       method:"POST",headers:{origin,"content-type":"application/json"},
-      body:JSON.stringify(packet),signal:AbortSignal.timeout(8000)
+      body:JSON.stringify({release:"0.1.6",...packet}),signal:AbortSignal.timeout(8000)
     });
     // An immediate host restart may leave one stale HTTP keep-alive socket.
     // Like the client, retry the identical request rather than mint another id.
@@ -122,7 +122,14 @@ async function table(t,{seed=1,enterprise=false,guestName="朋友"}={}) {
       const state = await send(seat);
       const preferred = seat===FRIEND && game.phase==="company" &&
         state.game.options.find(o=>o.company==="rhodes" && !o.selected);
-      await send(seat,act(state,preferred || core.suggest(game,seat)));
+      const response = await send(seat,act(state,preferred || core.suggest(game,seat)));
+      if(response.room.phase==="end"){
+        assert.ok(done(response.game),"target decision was never reached");
+        assert.equal(response.save,null);
+        for(const file of ["room.json","room.previous.json"])
+          assert.equal(fs.existsSync(path.join(dataDir,file)),false);
+        return response.game;
+      }
     }
     assert.fail("game did not progress");
   }
@@ -275,9 +282,13 @@ test("PC 回环 · 干员特派切换候选并重启后，只回放公开移出�
   assert.equal(end.round,8);
   const final = await send(FRIEND);
   assert.deepEqual(final.game.results,(await send(HOST)).game.results);
-  const reopened = await restart();
-  assert.equal(reopened.room.phase,"end");
   assert.deepEqual((await send(FRIEND,commit)).game,final.game);
+  const lobby = await send(HOST,{op:"rematch",id:randomUUID()});
+  assert.equal(lobby.room.phase,"lobby");
+  assert.equal(lobby.room.gameNo,2);
+  assert.equal(lobby.room.id,final.room.id);
+  assert.equal(lobby.room.seats[FRIEND].ready,false);
+  assert.equal((await send(FRIEND)).game,null);
 });
 
 test("PC 回环 · 企业候选已勾选时断线，心跳过期后托管沿用玩家的选择",async t=>{

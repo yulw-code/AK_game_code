@@ -96,7 +96,7 @@ public final class RuntimeTest implements Room.Platform, Closeable {
     @Override public void publish(JSONObject summary) { advert = summary; }
     @Override public void writeSave(JSONObject data) throws IOException {
         if (noSpace) throw new IOException("Test storage full");
-        saved = new JSONObject(data.toString());
+        saved = data == null ? null : new JSONObject(data.toString());
         writes++;
     }
 
@@ -114,13 +114,15 @@ public final class RuntimeTest implements Room.Platform, Closeable {
             return room.handle(req, false);
         }
         int p = guestServer.port();
+        if (!lostResult) return ClientRequests.exchange(new URL("http://127.0.0.1:" + p + "/api"), req);
         String response = TransportTest.request(p, "/api", req.toString(), null, "http://127.0.0.1:" + p);
         return new JSONObject(response.split("\r\n\r\n", 2)[1]);
     }
 
-    private static JSONObject op(String operation) { return new JSONObject().put("op", operation); }
+    private static JSONObject op(String operation) { return new JSONObject().put("op", operation).put("release", "0.1.6"); }
     private static JSONObject profile(String name) {
-        return new JSONObject().put("name", name).put("avatar", 2).put("color", 3);
+        return new JSONObject().put("name", name).put("avatar", 2).put("color", 3).put("title", "旅人")
+            .put("career", new JSONObject().put("games", 42)).put("profileId", "private-only");
     }
     private static void check(boolean value, String note) {
         if (!value) throw new AssertionError(note);
@@ -225,6 +227,9 @@ public final class RuntimeTest implements Room.Platform, Closeable {
             check(parsed != null && parsed.getString("url").equals(LINK), "Desktop room address");
             check(parsed.getString("id").equals(advert.getString("id")) &&
                   parsed.getString("name").equals(advert.getString("name")), "Desktop room identity");
+            check(parsed.getString("release").equals("0.1.6") && parsed.getString("code").matches("[0-9]{6}") &&
+                parsed.getString("code").equals(advert.getString("code")) && parsed.getInt("gameNo") == 1,
+                "The desktop UDP roundtrip preserves the Android version and room code");
         } finally {
             peer.getOutputStream().close();
             if (!peer.waitFor(2, TimeUnit.SECONDS)) peer.destroyForcibly();
@@ -246,6 +251,9 @@ public final class RuntimeTest implements Room.Platform, Closeable {
         check(home.getJSONArray("links").getString(0).equals(LINK) && advert != null, "Bound link");
         check(!advert.has("seats") && !advert.toString().contains(owner), "Private host token stays local");
         discovery(executable, game);
+        denied(guest, new JSONObject().put("op", "hello"), "VERSION");
+        denied(guest, op("join").put("profile", profile("异版")).put("release", "0.1.5"), "VERSION");
+        check(request(guest, op("hello")).getString("release").equals("0.1.6"), "Exact release match");
         JSONObject off = request(host, op("lan").put("token", owner).put("open", false));
         check(off.getBoolean("ok") && off.getJSONArray("links").length() == 0 && !listening && advert == null,
             "Lobby may be closed");
@@ -262,6 +270,9 @@ public final class RuntimeTest implements Room.Platform, Closeable {
         JSONObject seat = request(guest, join);
         String player = guestToken = seat.getString("token");
         check(!seat.has("platform") && !seat.getBoolean("local") && seat.isNull("save"), "Guest projection");
+        check("旅人".equals(seat.getJSONObject("room").getJSONArray("seats").getJSONObject(1).getString("title")) &&
+              !seat.toString().contains("private-only") && !seat.toString().contains("career"),
+              "Only the public title crosses the guest boundary");
         check(seat.getJSONArray("links").length() == 0 && !seat.toString().contains(owner), "No owner credentials");
         check(request(guest, join).getString("token").equals(player), "Join retry");
         check(!request(guest, op("poll").put("token", owner)).getBoolean("ok"), "Owner remains local");
@@ -410,12 +421,28 @@ public final class RuntimeTest implements Room.Platform, Closeable {
         }
         denied(guest, op("join").put("profile", profile("新玩家")), "PHASE");
         denied(host, op("lan").put("token", owner).put("open", true), "PHASE");
-        check(request(host, op("close").put("token", owner)).getJSONObject("save").getBoolean("canReconnect"),
-            "Previous players can reopen results");
-        check(request(host, op("resume").put("open", true)).getBoolean("ok") && advert == null,
-            "Results remain unlisted");
-        check(request(guest, op("poll").put("token", player)).getJSONObject("game").getJSONArray("results")
-            .similar(a.getJSONArray("results")), "Reconnected guest sees the same result");
+        check(saved == null && request(host, op("hello")).isNull("save"), "Scores are live only");
+        denied(guest, op("rematch").put("token", player), "FORBIDDEN");
+        JSONObject retry = op("rematch").put("token", owner).put("id", room.randomToken());
+        JSONObject next = request(host, retry).getJSONObject("room");
+        check(saved != null && listening && advert != null && next.getInt("gameNo") == 2 &&
+            next.getString("id").equals(state.getJSONObject("room").getString("id")) &&
+            "lobby".equals(next.getString("phase")), "Rematch without a second room or socket");
+        int count = writes;
+        check(request(host, retry).getBoolean("ok") && writes == count, "Rematch retry cannot start a third game");
+        JSONObject peer = request(guest, op("poll").put("token", player));
+        check(peer.getInt("me") == 1 && peer.isNull("game") &&
+            !peer.getJSONObject("room").getJSONArray("seats").getJSONObject(1).getBoolean("ready"),
+            "Guest token retained, previous readiness reset");
+        denied(guest, op("disband").put("token", player), "FORBIDDEN");
+        noSpace = true;
+        denied(host, op("disband").put("token", owner), "SAVE");
+        check(saved != null && listening && advert != null, "Failed clear leaves rematch usable");
+        noSpace = false;
+        JSONObject closed = request(host, op("disband").put("token", owner));
+        check(closed.getBoolean("ok") && closed.isNull("save") && saved == null && !listening && advert == null,
+            "Disband clears disk, discovery and listener");
+        denied(guest, op("poll").put("token", player), "CLOSED");
         System.out.println((infected ? "Infected mixed table" : enterprise ? "Enterprise mixed table" : "Reopened two-seat game") +
             " finished 8 rounds via private API + guest HTTP (" + actions + " actions).");
     }
@@ -552,8 +579,47 @@ public final class RuntimeTest implements Room.Platform, Closeable {
         }
     }
 
+    private static void desktopHost(String executable, Path game, Path temporary) throws Exception {
+        Process peer = new ProcessBuilder(executable, game.resolve("android/tests/desktop-peer.cjs").toString(),
+            temporary.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(peer.getInputStream(),
+                StandardCharsets.US_ASCII))) {
+            int port = Integer.parseInt(in.readLine());
+            URL desktop = new URL("http://127.0.0.1:" + port + "/api");
+            URL visitor = new URL("http://127.0.0.2:" + port + "/api");
+            JSONObject created = ClientRequests.exchange(desktop, op("create").put("size", 2)
+                .put("open", true).put("profile", profile("桌面房主")));
+            String owner = created.getString("token");
+            JSONObject hello = ClientRequests.exchange(visitor, op("hello"));
+            check(!hello.getBoolean("local") && hello.getString("release").equals("0.1.6") &&
+                hello.getJSONObject("room").getString("code").equals(created.getJSONObject("room").getString("code")),
+                "Android guest checks actual desktop host version and code");
+            check("VERSION".equals(ClientRequests.exchange(visitor, op("join").put("release", "0.1.5")
+                .put("profile", profile("旧版本"))).getString("code")), "Desktop refused mismatched Android guest");
+            JSONObject joined = ClientRequests.exchange(visitor, op("join").put("profile", profile("安卓访客")));
+            String token = joined.getString("token");
+            check(joined.getInt("me") == 1 && !joined.toString().contains(owner)
+                && !joined.toString().contains("private-only"), "Guest receives only its own identity and token");
+            check(ClientRequests.exchange(visitor, op("ready").put("ready", true).put("token", token))
+                .getBoolean("ok"), "Android guest ready");
+            check(ClientRequests.exchange(desktop, op("start").put("token", owner)).getBoolean("ok"),
+                "Desktop owner starts the table");
+            JSONObject view = ClientRequests.exchange(visitor, op("poll").put("token", token));
+            check(view.getJSONObject("game").getJSONArray("hand").length() == 5 &&
+                !view.getJSONObject("game").getJSONArray("players").getJSONObject(0).has("hand"),
+                "Android visitor sees only its own opening hand");
+            check(ClientRequests.exchange(desktop, op("disband").put("token", owner)).getBoolean("ok"),
+                "Desktop owner clears the test table");
+        } finally {
+            peer.getOutputStream().close();
+            if (!peer.waitFor(3, TimeUnit.SECONDS)) peer.destroyForcibly();
+        }
+        System.out.println("Native Android guest connected to the desktop Node host on loopback.");
+    }
+
     public static void main(String[] args) throws Exception {
         Path game = Paths.get(args[1]);
+        desktopHost(args[0], game, Paths.get(args[2]));
         JSONObject save;
         String guest;
         try (RuntimeTest offline = new RuntimeTest(args[0], game)) {

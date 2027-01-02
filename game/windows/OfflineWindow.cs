@@ -28,6 +28,7 @@ namespace FrontierTable
         private FormWindowState priorState;
         private Rectangle priorBounds;
         private bool closing, loaded, fullscreen;
+        private readonly bool testing;
         private DateTime deadline;
         private string pendingImport;
 
@@ -46,6 +47,7 @@ namespace FrontierTable
                 Size = new Size((int)Math.Min(screen.Width * .92, 1366 * scale),
                     (int)Math.Min(screen.Height * .92, 820 * scale));
             }
+            testing = isolatedData != null;
             data = isolatedData ?? SelectData();
             rooms = new DesktopPipe(Path.Combine(data, "host"), Path.Combine(data, "host-fallback"), isolatedData != null);
             status.Font = new Font("Microsoft YaHei UI", 15);
@@ -123,7 +125,7 @@ namespace FrontierTable
                 core.ContainsFullScreenElementChanged += (s, e) => FullScreen(core.ContainsFullScreenElement);
                 core.NavigationStarting += (s, e) =>
                 {
-                    if (!IsGame(e.Uri) && !IsLan(e.Uri)) e.Cancel = true;
+                    if (!IsGame(e.Uri)) e.Cancel = true;
                 };
                 core.NavigationCompleted += Finished;
                 core.ProcessFailed += (s, e) =>
@@ -228,6 +230,110 @@ namespace FrontierTable
             catch (Exception ex) { Explain("本地游戏加载失败。\r\n" + ex.Message); }
         }
 
+        // Only the packaged UI can use these operations. A guest exchanges
+        // JSON with the room; it never runs the host's scripts inside WebView2.
+        private const string Project = "yulw-code/Arknights-BoardGame";
+        internal static Map FetchJson(string url, string post)
+        {
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.AllowAutoRedirect = false;
+            request.Timeout = request.ReadWriteTimeout = 6000;
+            request.Accept = "application/json";
+            request.UserAgent = "Arknights-BoardGame/0.1.6";
+            if (post != null)
+            {
+                request.Proxy = null;
+                request.Method = "POST";
+                request.ContentType = "application/json";
+                request.Headers["Origin"] = request.RequestUri.GetLeftPart(UriPartial.Authority);
+                request.ServicePoint.Expect100Continue = false;
+                byte[] bytes = Encoding.UTF8.GetBytes(post);
+                request.ContentLength = bytes.Length;
+                using (var output = request.GetRequestStream()) output.Write(bytes, 0, bytes.Length);
+            }
+            HttpWebResponse response;
+            try { response = (HttpWebResponse)request.GetResponse(); }
+            catch (WebException ex)
+            {
+                response = ex.Response as HttpWebResponse;
+                if (response == null) throw;
+            }
+            using (response)
+            {
+                int statusCode = (int)response.StatusCode;
+                if ((statusCode != 200 && (post == null || statusCode < 400)) ||
+                    !response.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException();
+                int max = post == null ? 524288 : 4194304;
+                using (var input = response.GetResponseStream())
+                using (var received = new MemoryStream())
+                {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        if (received.Length + read > max) throw new InvalidDataException();
+                        received.Write(buffer, 0, read);
+                    }
+                    return new JavaScriptSerializer { MaxJsonLength = max }.Deserialize<Map>(
+                        Encoding.UTF8.GetString(received.ToArray()));
+                }
+            }
+        }
+
+        private async Task<object> Device(string op, Map body)
+        {
+            try
+            {
+                if (op == "hasRecovery")
+                {
+                    foreach (string folder in new[] { "host", "host-fallback" })
+                        foreach (string name in new[] { "room.json", "room.previous.json" })
+                            if (File.Exists(Path.Combine(data, folder, name)))
+                                return new { ok = true, available = true };
+                    return new { ok = true, available = false };
+                }
+                if (op == "openUpdate")
+                {
+                    if (testing) return new { ok = false };
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                        "https://github.com/" + Project + "/releases/latest") { UseShellExecute = true });
+                    return new { ok = true };
+                }
+                if (op == "checkUpdate")
+                {
+                    if (testing) return new { ok = false };
+                    var release = await Task.Run(() => FetchJson(
+                        "https://api.github.com/repos/" + Project + "/releases/latest", null));
+                    string version = (string)release["tag_name"];
+                    if (!false.Equals(release["draft"]) || !false.Equals(release["prerelease"]) ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(version, @"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$"))
+                        throw new InvalidDataException();
+                    string notes = (string)release["body"] ?? "";
+                    return new { ok = true, version = version.TrimStart('v'),
+                        notes = notes.Substring(0, Math.Min(1200, notes.Length)) };
+                }
+                string address = body["url"] as string;
+                Map payload = body["body"] as Map;
+                if (op != "lanRequest" || !IsLan(address) || payload == null)
+                    throw new InvalidDataException();
+                var uri = new Uri(address);
+                if (address != "http://" + uri.Host + ":" + uri.Port + "/") throw new InvalidDataException();
+                if ((string)payload["release"] != "0.1.6") return new { ok = false, code = "VERSION" };
+                string target = address + "api";
+                string message = json.Serialize(payload);
+                var result = await Task.Run(() => FetchJson(target, message));
+                if (result == null || !result.ContainsKey("ok") || !(result["ok"] is bool) ||
+                    (result.ContainsKey("local") && !false.Equals(result["local"]))) throw new InvalidDataException();
+                return result;
+            }
+            catch (Exception)
+            {
+                return new { ok = false, code = "NET", error = op == "lanRequest" ?
+                    "未能连接房主，请确认地址与房间开放状态。" : "暂时无法访问版本信息。" };
+            }
+        }
+
         private async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (closing || !IsGame(e.Source) || !IsGame(core.Source)) return;
@@ -247,7 +353,16 @@ namespace FrontierTable
                 if (!(msg["id"] is int) || !(msg["body"] is Map)) return;
                 id = (int)msg["id"];
                 if (id <= 0) return;
-                string response = await rooms.Exchange(json.Serialize(new { id, body = msg["body"] }));
+                var body = (Map)msg["body"];
+                string op = body["op"] as string;
+                string response;
+                if (op == "checkUpdate" || op == "openUpdate" || op == "lanRequest" || op == "hasRecovery")
+                {
+                    var result = await Device(op, body);
+                    response = json.Serialize(new { id, result });
+                }
+                else response = await rooms.Exchange(json.Serialize(new { id, body }));
+
                 if (!closing && IsGame(core.Source)) core.PostWebMessageAsJson(response);
             }
             catch (Exception)

@@ -9,7 +9,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const scripts = ["core/data.js","core/companies.js","core/operators.js","core/enterprise-cards.js",
-  "core/infected.js","core/engine.js","kit.js","table.js","gallery.js","desk.js","enterprise.js","infected.js","plans.js","app.js"].map(filename=>
+  "core/infected.js","core/engine.js","kit.js","profiles.js","updates.js","table.js","gallery.js","desk.js","enterprise.js","infected.js","plans.js","app.js"].map(filename=>
   new vm.Script(fs.readFileSync(path.join(__dirname,"..",filename),"utf8"),{filename})
 );
 const copy = x => JSON.parse(JSON.stringify(x));
@@ -108,7 +108,7 @@ function client(seed=11,localStorage=storage()) {
     }
     assert.equal(buttons().filter(x=>x.dataset.do==="pin").length,S.v.points.length+S.v.routes.length);
   }
-  return {S,C,localStorage,root,overlay,toasts,html,buttons,has,press,typeName,start,
+  return {S,C,F:context.FrontierUI,localStorage,root,overlay,toasts,html,buttons,has,press,typeName,start,
     back:()=>context.frontierBack(),saved:()=>localStorage.read("solo."+S.saveSlot)?.state};
 }
 
@@ -138,7 +138,8 @@ async function play(ui,o,viaHint=false) {
   assert.equal(S.screen,"game");
   assert.equal(S.modal,null);
   assert.equal(S.saved,true);
-  assert.equal(ui.saved().serial,S.local.serial);
+  if(S.local.phase==="end")assert.equal(ui.saved(),undefined);
+  else assert.equal(ui.saved().serial,S.local.serial);
   assert.equal(S.v.round,S.local.round);
   assert.equal(S.v.phase,S.local.phase);
   assert.ok(S.v.options.length || S.v.phase==="end");
@@ -201,7 +202,7 @@ for (const mode of ["手动随机","电脑推荐"]) {
     for (const r of S.v.results) {
       assert.ok(ui.html().includes("<td>"+r.score+"</td><td>+"+r.control+"</td><td>+"+r.resources+"</td><td><b>"+r.total+"</b></td>"));
     }
-    assert.deepEqual(ui.saved(),copy(S.local));
+    assert.equal(ui.saved(),undefined);
     await press("player",1);
     assert.equal(S.inspect,1);
     assert.match(ui.html(),/区块控制/);
@@ -213,11 +214,8 @@ for (const mode of ["手动随机","电脑推荐"]) {
     await press("exitMatch");
     assert.equal(S.screen,"home");
     assert.ok(!ui.has("resumeSolo"));
-    await press("open","saves");
-    assert.match(ui.html(),/已结束/);
-    await press("resumeSolo",0);
-    assert.equal(S.sheet,"results");
-    assert.deepEqual(copy(S.v.results),ui.saved().results);
+    assert.equal(ui.has("open","saves"),false);
+    assert.equal(ui.saved(),undefined);
   });
 }
 
@@ -305,10 +303,12 @@ test("企业局勾选后撤销、查看原牌、半途读档、回到基础版�
   assert.deepEqual(copy(resumed.S.v.draft.selected),[]);
   await resumed.press("open","pause");
   await resumed.press("exitMatch");
+  await resumed.press("yes");
+  assert.equal(ui.localStorage.read("solo.0"),null);
   await resumed.start(2);
   assert.equal(resumed.S.v.enterprise,undefined);
   assert.equal(resumed.S.v.roles.length,5);
-  assert.equal(ui.localStorage.read("solo.0").state.phase,"draft");
+  assert.equal(ui.localStorage.read("solo.0").state.phase,"start");
 });
 
 test("图鉴可查 44 个原牌区域，放大、翻页和分层返回不改变对局",async()=>{
@@ -451,7 +451,9 @@ test("退出再载入未决事件，回退电脑连动后可复现同一牌序�
   await ui.press("dismiss");
   assert.equal(ui.S.modal,"pause");
   await ui.press("exitMatch");
-  assert.equal(ui.S.screen,"home");
+  assert.equal(ui.S.modal,"confirm");
+  await ui.press("dismiss");
+  assert.equal(ui.S.screen,"game");
   const resumed=client(111,ui.localStorage);
   await resumed.press("resumeSolo",0);
   assert.equal(resumed.S.previous,null);
@@ -480,7 +482,7 @@ test("档案输入、已存昵称、城市和行动记录都按文本渲染",asy
   await press("color",4);
   assert.ok(ui.html().includes("&lt;b&gt;&amp;&quot;&#39;阿🚂&lt;/b&gt;"));
   await press("saveProfile");
-  assert.deepEqual(ui.localStorage.read("profile"),{name:'b&"\'阿🚂/b',avatar:5,color:4});
+  assert.deepEqual(ui.localStorage.read("profile"),{name:'b&"\'阿🚂/b',avatar:5,color:4,title:'初来乍到'});
   assert.ok(ui.html().includes("b&amp;&quot;&#39;阿🚂/b"));
   await ui.start(3);
   assert.equal(S.v.players[0].color,4);
@@ -505,8 +507,11 @@ test("三个单机存档已满时需确认覆盖，取消与删除不会误改�
   for (let slot=0;slot<3;slot++) {
     await ui.start(slot+2);
     assert.equal(S.saveSlot,slot);
-    await press("open","pause");
-    await press("exitMatch");
+    // Simulate the three legacy slots, which predate unique match IDs.
+    const legacy=localStorage.read("solo."+slot);
+    delete legacy.matchId;
+    localStorage.write("solo."+slot,legacy);
+    ui.F.handlers.home();
   }
   const read=()=>[0,1,2].map(i=>localStorage.read("solo."+i));
   const old=read();
@@ -521,8 +526,7 @@ test("三个单机存档已满时需确认覆盖，取消与删除不会误改�
   assert.equal(S.saveSlot,0);
   assert.notDeepEqual(now[0],old[0]);
   assert.deepEqual(now.slice(1),old.slice(1));
-  await press("open","pause");
-  await press("exitMatch");
+  ui.F.handlers.home();
   await press("open","saves");
   await press("deleteSave",1);
   await press("dismiss");
@@ -676,13 +680,16 @@ test("电脑难度逐席显示。改人数、切玩法与重开后保留偏好�
   assert.deepEqual(Array.from(b.S.levels),["easy","normal","hard"]);
   await b.press("level","1-hard");await b.press("level","3-easy");
   await b.press("newSolo");
-  assert.deepEqual(difficulties(b),["hard","normal","easy"]);
+  assert.equal(b.S.modal,"confirm");
+  await b.press("dismiss");
   const c=client(97,b.localStorage);
   await c.press("open","saves");await c.press("resumeSolo",0);
   assert.equal(c.S.v.phase,"company");
   assert.deepEqual(difficulties(c),["easy","normal","hard"]);
   await c.press("sheet","status");
   for(const type of ['入门','标准','困难'])assert.ok(c.html().includes(type+'电脑'));
+  await b.press("newSolo");await b.press("yes");
+  assert.deepEqual(difficulties(b),["hard","normal","easy"]);
 });
 test("每次单人开局都从铸基者开始，切换扩展保留席位，旧偏好和无企业依赖的感染者开关不会混入",async()=>{
   const prefs=storage();

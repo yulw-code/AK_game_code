@@ -18,6 +18,8 @@ final class Room {
         void stopListening();
         // null ends public discovery while keeping existing seats connected.
         void publish(JSONObject summary);
+        // null explicitly discards the temporary checkpoint after a final
+        // score or disband. Missing/malformed engine output must never clear it.
         void writeSave(JSONObject data) throws IOException;
     }
 
@@ -112,7 +114,10 @@ final class Room {
             }
             if (local) response.put("links", summary == null ? new JSONArray() : new JSONArray(platform.links()));
             if (result.optBoolean("changed")) {
-                try { platform.writeSave(result.getJSONObject("save")); }
+                try {
+                    Object snapshot = result.get("save");
+                    platform.writeSave(snapshot == JSONObject.NULL ? null : result.getJSONObject("save"));
+                }
                 catch (IOException | RuntimeException failed) {
                     return error("SAVE", "保存失败。已撤销这一步，请检查可用空间。");
                 }

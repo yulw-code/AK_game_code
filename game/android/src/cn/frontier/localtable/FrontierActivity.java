@@ -1,6 +1,7 @@
 package cn.frontier.localtable;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -27,6 +28,9 @@ public final class FrontierActivity extends Activity {
     private volatile WebMessagePort ownerChannel;
     private final ExecutorService ownerWorker = new ThreadPoolExecutor(
         1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(32));
+    // Waiting on the network must not stall local play or the owner channel.
+    private final ExecutorService networkWorker = new ThreadPoolExecutor(
+        2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(8));
     private boolean starting, recreating;
     private final BackNavigation back = new BackNavigation();
 
@@ -63,7 +67,11 @@ public final class FrontierActivity extends Activity {
             root.addView(engine, new FrameLayout.LayoutParams(1, 1));
             root.addView(player, new FrameLayout.LayoutParams(-1, -1));
             root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
-            host = new GameHost(this, engine);
+            host = new GameHost(this, engine, () -> {
+                if (!atHome() || !hasWindowFocus()) throw new IllegalStateException("Not in foreground");
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ClientRequests.DOWNLOAD))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+            });
             engine.setWebViewClient(new WebViewClient() {
                 @Override public void onPageFinished(WebView view, String url) {
                     if (starting || isFinishing() || isDestroyed()) return;
@@ -161,16 +169,22 @@ public final class FrontierActivity extends Activity {
                 String data = message.getData();
                 if (data == null || data.length() > TableServer.MAX_BODY + 11) return;
                 try {
-                    ownerWorker.execute(() -> {
+                    LocalApi.Call call = LocalApi.parse(data);
+                    if (call == null) return;
+                    Runnable task = () -> {
                         if (channel != ownerChannel) return;
-                        String reply = host.api.reply(data);
+                        String reply = host.api.respond(call);
                         if (reply == null) return;
                         runOnUiThread(() -> {
                             if (channel != ownerChannel || !atHome()) return;
                             try { channel.postMessage(new WebMessage(reply)); }
                             catch (RuntimeException gone) { disconnectOwner(); }
                         });
-                    });
+                    };
+                    String op = call.op();
+                    if ("openUpdate".equals(op)) task.run();
+                    else if ("checkUpdate".equals(op) || "lanRequest".equals(op)) networkWorker.execute(task);
+                    else ownerWorker.execute(task);
                 } catch (RejectedExecutionException busy) { /* Caller times out. */ }
             }
         });
@@ -311,6 +325,7 @@ public final class FrontierActivity extends Activity {
     @Override public void onDestroy() {
         disconnectOwner();
         ownerWorker.shutdownNow();
+        networkWorker.shutdownNow();
         if (host != null) host.close();
         if (root != null) root.removeAllViews();
         if (player != null) player.destroy();

@@ -61,26 +61,47 @@ test("Signed home bootstrap is ready before actual lan.js, startup and lobby nev
   for (const port of [37682, 49159]) {
     const p = page("http://127.0.0.1:" + port + "/");
     p.lan();
-    const init = p.F.lan.init();
+    await p.F.lan.init();
     assert.equal(p.calls.length, 0);
     const hello = {ok:true, local:true, platform:"android", room:null, save:null, links:[]};
+    assert.equal(p.F.S.platform, "android");
+    const open = p.F.lan.open();
     p.connect();
     assert.deepEqual(p.calls.map(call => call.body), [{op:"hello"}]);
     p.reply(0, hello);
-    await init;
-    assert.equal(p.F.S.platform, "android");
-    const open = p.F.lan.open();
-    p.reply(1, hello);
     await open;
     assert.equal(p.F.S.screen, "lan");
-    assert.deepEqual(p.calls.map(call => call.body), [{op:"hello"}, {op:"hello"}]);
+    assert.deepEqual(p.calls.map(call => call.body), [{op:"hello"}]);
     const scan = p.F.handlers.lnScan();
-    assert.deepEqual(p.calls[2].body, {op:"discover"});
-    p.reply(2, {ok:true, rooms:[]});
+    assert.deepEqual(p.calls[1].body, {op:"discover"});
+    p.reply(1, {ok:true, rooms:[]});
     await scan;
     assert.equal(p.network(), 0);
     assert.equal(p.timers.size, 0);
   }
+});
+
+test("Native Android visitors stay on the signed page and preflight remote versions", async () => {
+  const p = page();
+  let mismatch;
+  p.F.open = () => {};
+  p.F.versionMismatch = version => { mismatch = version; };
+  p.F.$ = id => id === "ln-address" ? {value:"192.168.3.5"} : null;
+  p.lan();
+  await p.F.lan.init();
+  p.connect();
+  const opened = p.F.lan.open();
+  p.reply(0, {ok:true,local:true,room:null,save:null,links:[]});
+  await opened;
+  const attempted = p.F.handlers.lnGo();
+  assert.deepEqual(p.calls[1].body, {op:"lanRequest",url:"http://192.168.3.5:37682/",
+    body:{op:"hello",release:"0.1.6"}});
+  p.reply(1, {ok:false,code:"VERSION",release:"0.1.5"});
+  await attempted;
+  assert.equal(mismatch, "0.1.5");
+  assert.equal(p.calls.length, 2);
+  assert.equal(p.network(), 0);
+  assert.equal(p.timers.size, 0);
 });
 
 test("Only top-level virtual loopback pages can receive the channel", () => {

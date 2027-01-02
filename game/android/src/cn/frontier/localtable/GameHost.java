@@ -29,6 +29,8 @@ final class GameHost implements TableServer.Backend, Room.Platform, Closeable {
     private final Room room = new Room(this);
     final String sessionKey = room.randomToken();
     final LocalApi api = new LocalApi(this::local);
+    private final Runnable openUpdate;
+    private final String release;
     private final SharedPreferences preferences;
     private final int originPort;
     private final TableServer http;
@@ -41,9 +43,15 @@ final class GameHost implements TableServer.Backend, Room.Platform, Closeable {
     private int users;
     private boolean advertising;
 
-    GameHost(Context context, WebView engine) {
+    GameHost(Context context, WebView engine, Runnable openUpdate) {
         this.app = context.getApplicationContext();
         this.engine = engine;
+        this.openUpdate = openUpdate;
+        try {
+            release = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
         // Web storage is keyed by origin. Keep the v0.1.0 origin, including
         // an old fallback port, as a name only. It is never bound or probed.
         preferences = app.getSharedPreferences("local-client", Context.MODE_PRIVATE);
@@ -136,6 +144,15 @@ final class GameHost implements TableServer.Backend, Room.Platform, Closeable {
     }
 
     @Override public void writeSave(JSONObject data) throws IOException {
+        if (data == null) {
+            // AtomicFile deletes the backup too. Otherwise the next cold
+            // launch could resurrect a disbanded table from its .bak file.
+            save.delete();
+            File path = save.getBaseFile();
+            if (path.exists() || new File(path + ".bak").exists() || new File(path + ".new").exists())
+                throw new IOException("Cannot remove room checkpoint");
+            return;
+        }
         FileOutputStream out = save.startWrite();
         try {
             out.write(data.toString().getBytes(StandardCharsets.UTF_8));
@@ -169,14 +186,30 @@ final class GameHost implements TableServer.Backend, Room.Platform, Closeable {
 
     @Override public JSONObject guest(JSONObject request) throws Exception {
         if (closed) throw new IOException("Closed");
-        if ("discover".equals(request.optString("op")))
-            return Room.error("FORBIDDEN", "请在自己的设备搜索附近房间");
+        String op = request.optString("op");
+        if ("discover".equals(op) || LocalApi.isClientAction(op))
+            return Room.error("FORBIDDEN", "请在自己的设备上执行此操作。");
         return room.handle(request, false);
     }
 
     private JSONObject local(JSONObject request) throws Exception {
         if (closed) throw new IOException("Closed");
-        if ("discover".equals(request.optString("op"))) {
+        String op = request.optString("op");
+        if ("lanRequest".equals(op)) return ClientRequests.guest(request, release);
+        if ("checkUpdate".equals(op)) return ClientRequests.checkUpdate();
+        if ("openUpdate".equals(op)) {
+            // FrontierActivity dispatches only this operation on the UI thread.
+            try { openUpdate.run(); }
+            catch (RuntimeException e) { return Room.error("UNAVAILABLE", "无法打开更新页面，请检查浏览器。"); }
+            return new JSONObject().put("ok", true);
+        }
+        if ("hasRecovery".equals(op)) {
+            JSONObject hello = room.handle(new JSONObject().put("op", "hello"), true);
+            if (!hello.optBoolean("ok")) return hello;
+            return new JSONObject().put("ok", true)
+                .put("available", hello.isNull("room") && !hello.isNull("save"));
+        }
+        if ("discover".equals(op)) {
             receiveBroadcasts(true);
             try { return Lan.discover(); }
             catch (Exception unavailable) { return Room.error("NETWORK", "未能搜索房间，请手填局域网地址"); }

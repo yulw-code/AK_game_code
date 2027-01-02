@@ -169,11 +169,20 @@ final class Lan implements Closeable {
             port < 1 || port > 65535 || size < 2 || size > 4 || free < 0 || free >= size ||
             !id.matches("[a-f0-9]{16}") || !"lobby".equals(phase) || name.trim().isEmpty() ||
             name.length() > 64 || name.matches("(?s).*[<>\\p{Cntrl}\\x80-\\x9f\\u202a-\\u202e\\u2066-\\u2069].*")) return null;
+        // Keep valid legacy announcements visible so the UI can explain
+        // why the peer is incompatible. Never synthesize its release or code.
+        String release = input.opt("release") instanceof String ? input.getString("release") : "";
+        String code = input.opt("code") instanceof String ? input.getString("code") : "";
+        Object gameNo = input.opt("gameNo");
         int round = input.optInt("round");
         return new JSONObject().put("id", id).put("name", name).put("phase", phase)
             .put("enterprise", Boolean.TRUE.equals(input.opt("enterprise")) ? Boolean.TRUE : null)
             .put("infected", Boolean.TRUE.equals(input.opt("enterprise")) && Boolean.TRUE.equals(input.opt("infected")) ? Boolean.TRUE : null)
             .put("size", size).put("free", free).put("open", true).put("version", 1)
+            .put("release", release.matches("[0-9A-Za-z.+-]{1,40}") ? release : null)
+            .put("code", code.matches("[0-9]{6}") ? code : null)
+            .put("gameNo", (gameNo instanceof Integer || gameNo instanceof Long)
+                && ((Number)gameNo).longValue() > 0 && ((Number)gameNo).longValue() <= 9007199254740991L ? gameNo : null)
             .put("round", round >= 0 && round <= 8 ? round : 0).put("rev", Math.max(0, input.optInt("rev")))
             .put("url", url(address, port));
     }

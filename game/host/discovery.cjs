@@ -52,6 +52,12 @@ function parseRoom(buffer, address, isAllowed = privateIP) {
     id: data.id, name: data.name, size: data.size, free: data.free, phase: data.phase,
     ...(data.enterprise===true?{enterprise:true}:{}),
     ...(data.enterprise===true&&data.infected===true?{infected:true}:{}),
+    // Legacy LAN packets have no release. Surface them for the incompatible
+    // room badge but never synthesize a compatible version for unknown peers.
+    ...(typeof data.release === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(data.release)
+      ? {release:data.release} : {}),
+    ...(typeof data.code === "string" && /^\d{6}$/.test(data.code) ? {code:data.code} : {}),
+    ...(Number.isSafeInteger(data.gameNo) && data.gameNo > 0 ? {gameNo:data.gameNo} : {}),
     open: true, version: 1, rev: Number.isSafeInteger(data.rev) ? data.rev : 0,
     round: Number.isInteger(data.round) && data.round >= 0 && data.round <= 8 ? data.round : 0,
     url: "http://" + address + ":" + data.port + "/"

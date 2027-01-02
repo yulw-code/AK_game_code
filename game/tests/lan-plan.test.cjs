@@ -16,7 +16,10 @@ const openRoom = {op:"create",name:"拓荒计划",size:4,open:true,
   levels:["open","hard","open"],profile:profile(0)};
 const plan = (token,enterprise,planRev=0) => ({op:"plan",token,id:randomUUID(),enterprise,planRev});
 const ready = (token,planRev=0) => ({op:"ready",ready:true,token,id:randomUUID(),planRev});
-const runtime = saved => create({core,saved,seed:()=>21,token:()=>randomBytes(16).toString("hex")});
+const runtime = saved => {
+  const host = create({core,saved,seed:()=>21,token:()=>randomBytes(16).toString("hex")});
+  return {...host,handle:(req,ctx)=>host.handle(ctx.local?req:{release:"0.1.6",...req},ctx)};
+};
 const ok = result => {
   assert.equal(result.ok,true,result.code+" "+result.error);
   return result;
@@ -182,7 +185,7 @@ async function pc(t) {
     const origin = (guest?"http://127.0.0.2:":"http://127.0.0.1:")+server.port;
     const response = await fetch(origin+"/api",{
       method:"POST",headers:{origin,"content-type":"application/json",connection:"close"},
-      body:JSON.stringify(body),signal:AbortSignal.timeout(8000)
+      body:JSON.stringify({release:"0.1.6",...body}),signal:AbortSignal.timeout(8000)
     });
     assert.equal(response.status,200);
     return response.json();

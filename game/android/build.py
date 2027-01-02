@@ -114,6 +114,7 @@ def test_jvm(jdk, work):
     src = HERE / "src/cn/frontier/localtable"
     run(jdk / "javac.exe", "-J-Duser.language=en", "-encoding", "UTF-8", "--release", "8",
         "-cp", CACHE / "json.jar", "-d", out, src / "Lan.java", src / "TableServer.java",
+        src / "ClientRequests.java",
         src / "Room.java", src / "LocalApi.java", src / "WebOrigin.java", src / "BackNavigation.java",
         HERE / "tests/TransportTest.java", HERE / "tests/RuntimeTest.java")
     cp = os.pathsep.join([str(out), str(CACHE / "json.jar")])
@@ -121,7 +122,7 @@ def test_jvm(jdk, work):
     node = shutil.which("node")
     require(node, "--test requires Node.js to execute the bundled JS engine.")
     run(node, "--test", HERE / "tests/bridge.test.cjs", HERE / "tests/local-api.test.cjs")
-    run(jdk / "java.exe", "-cp", cp, "cn.frontier.localtable.RuntimeTest", node, GAME)
+    run(jdk / "java.exe", "-cp", cp, "cn.frontier.localtable.RuntimeTest", node, GAME, work / "desktop-peer")
 
 
 def debug_identity(jdk, folder):
@@ -159,6 +160,14 @@ def asset_files():
                 "Unexpected asset " + repr(name))
         assets["web/" + name] = path.read_bytes()
     assets["private/session.js"] = (GAME / "host/session.js").read_bytes()
+    # Installed guests and hosts must agree even when the web UI was
+    # updated separately from the Android package.
+    version, _ = app_version()
+    for source, pattern in (("web/kit.js", r"""\bversion\s*:\s*["']([^"']+)["']"""),
+                            ("private/session.js", r"""\bconst\s+RELEASE\s*=\s*["']([^"']+)["']""")):
+        match = re.search(pattern, assets[source].decode("utf-8-sig"))
+        require(match and match.group(1) == version,
+                f"Android {version} does not match the game release in {source}")
     assets["private/engine.js"] = (HERE / "engine.js").read_bytes()
     assets["private/local-api.js"] = (HERE / "local-api.js").read_bytes()
     license_text = (GAME / "vendor/qrcode-LICENSE.txt").read_bytes()
@@ -208,7 +217,8 @@ def verify(apk, aapt, files, previous=None):
         require(len(z.namelist()) == len(set(z.namelist())), "Duplicate APK entries")
         dex = z.read("classes.dex")
         require(z.testzip() is None and dex.startswith(b"dex\n"), "Invalid APK archive")
-        for name in ("FrontierActivity", "BackNavigation", "GameHost", "Room", "LocalApi", "WebOrigin", "TableServer", "Lan"):
+        for name in ("FrontierActivity", "BackNavigation", "GameHost", "Room", "LocalApi", "WebOrigin",
+                     "TableServer", "Lan", "ClientRequests"):
             require(f"Lcn/frontier/localtable/{name};".encode() in dex, f"Missing DEX class {name}")
         require(b"addJavascriptInterface" not in dex, "Unexpected JavaScript interface in player runtime")
         birds = [n for n in z.namelist() if n.startswith("res/") and n.endswith("/frontier_bird.png")]

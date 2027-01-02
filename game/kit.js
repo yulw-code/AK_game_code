@@ -12,13 +12,15 @@
     hard:{short:'争夺区块',detail:'会规划城市样式，计算移城得失，争夺领先者的区块。'}
   };
   const grade = k=>`<span aria-hidden="true" class="ai-meter grade-${k}"><i></i><i></i><i></i></span>`;
+  let scope = "";
+  const storageKey = key => "nomad.v1." + (/^(solo\.|practice\.|teaching\.)/.test(key)?scope:"") + key;
   const get = (key,fallback=null)=>{
-    try {return JSON.parse(localStorage.getItem("nomad.v1."+key))??fallback} catch {return fallback}
+    try {return JSON.parse(localStorage.getItem(storageKey(key)))??fallback} catch {return fallback}
   };
   const set = (key,value)=>{
     try {
-      if (value===null) localStorage.removeItem("nomad.v1."+key);
-      else localStorage.setItem("nomad.v1."+key,JSON.stringify(value));
+      if (value===null) localStorage.removeItem(storageKey(key));
+      else localStorage.setItem(storageKey(key),JSON.stringify(value));
       return true;
     } catch {return false}
   };
@@ -27,7 +29,7 @@
   const slot = n => Number.isInteger(n)&&n>=0&&n<6?n:0;
   const S = {
     screen:'home', profile:{name:clean(prof.name)||'拓荒者',avatar:slot(prof.avatar),color:slot(prof.color)},
-    prefs:{sfx:true,motion:true,confirm:true,playback:'normal',...get('prefs',{})}, modal:null,
+    prefs:{updates:true,sfx:true,motion:true,confirm:true,playback:'normal',...get('prefs',{})}, modal:null,
     size:get('size',2), levels:['normal','normal','normal'], local:null, v:null, mode:'solo', busy:false,
     pick:null, focus:null, group:'', sheet:'', zoom:1, inspect:0, firstVisit:typeof prof.name!=='string'||!clean(prof.name), remote:false,
     teaching:false, replay:null, lastReplay:null
@@ -169,7 +171,7 @@
     toastTimer=setTimeout(()=>$('toasts').classList.remove('show'),duration);
   }
   const F = window.FrontierUI = {S,$,esc,btn,ib,icon,colors,colorNames,levels,tactics,grade,mark,token,cost,names,face,roleArt,dot,crop,art,original,logo,toast,clean,get,set,
-    faceNames,handlers:{},dialogs:{},pages:{}};
+    faceNames,handlers:{},dialogs:{},pages:{},version:'0.1.6',setScope(id){scope=id?'player.'+id+'.':''}};
   F.dialog=(title,content,foot='',cls='',kicker='')=>`<div class="veil"><section class="dialog ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><div>${kicker?`<small>${esc(kicker)}</small>`:''}<h2>${esc(title)}</h2></div>${ib('close','关闭','dismiss')}</header><div class="dialog-body">${content}</div>${foot?`<footer>${foot}</footer>`:''}</section></div>`;
   F.ask = (title,body,yes,cb,critical=false)=>{
     S.question={title,body,yes,cb,critical,prev:S.modal};

@@ -42,7 +42,8 @@ const fixture = {
 };
 
 function roomRuntime({saved, core = fixture, now} = {}) {
-  return sessions.create({saved, core, now, token: random, seed: () => 127374});
+  const host = sessions.create({saved, core, now, token: random, seed: () => 127374});
+  return {...host, handle: (req, ctx) => host.handle(ctx.local ? req : {release:sessions.RELEASE, ...req}, ctx)};
 }
 
 function seats(host) {
@@ -99,7 +100,7 @@ function send(url, body, headers = {}, target = "/api") {
     req.end(typeof body === "string" ? body : JSON.stringify(body));
   });
 }
-const api = async (url, body) => (await send(url, body)).body;
+const api = async (url, body) => (await send(url, {release:sessions.RELEASE, ...body})).body;
 
 test("私密摘要、档案颜色、房主权限、独立席位与断线身份", () => {
   const host = roomRuntime();
@@ -590,6 +591,9 @@ test("UDP 发现使用发送方的内网地址并限制公开字段", async () =
     assert.equal(rooms.length, 1);
     assert.equal(rooms[0].url, "http://127.0.0.1:37682/");
     assert.equal(rooms[0].name, "沙丘对局");
+    assert.equal(rooms[0].release, "0.1.6");
+    assert.equal(rooms[0].code, lobby.room.code);
+    assert.equal(rooms[0].gameNo, 1);
     const member = active.handle({op: "join", profile: profile(1)}, remote);
     active.handle({op: "ready", token: member.token, ready: true}, remote);
     const started = active.handle({op: "start", token: lobby.token}, local);
@@ -598,4 +602,100 @@ test("UDP 发现使用发送方的内网地址并限制公开字段", async () =
       adapters: [{address: "127.0.0.1", broadcast: "127.0.0.1"}]});
     assert.deepEqual(playing, []);
   } finally { server.close(); }
+});
+
+test("发现可显示其他版本或无版本的旧房间，拒绝未经校验的代码与隐私字段",()=>{
+  const addr = "192.168.1.33";
+  const before = {id:"bbbbaaaaeeee5555",type:"FRONTIER_ROOM_1",name:"流沙营地",version:1,
+    phase:"lobby",port:37682,size:4,free:3,profile:{title:"title-SECRET"},url:"http://invalid.invalid/"};
+  const packet = values => discovery.parseRoom(Buffer.from(JSON.stringify({...before,...values})),addr);
+  assert.equal(packet({}).release,undefined);
+  assert.equal(packet({}).code,undefined);
+  assert.equal(packet({release:"0.1.5"}).release,"0.1.5");
+  const hostile=packet({gameNo:-1,code:"3 0001",release:"<img>",seats:[{name:"SECRET"}]});
+  for(const key of ["gameNo","code","release","seats","profile"]) assert.equal(hostile[key],undefined);
+  assert.equal(hostile.url,"http://192.168.1.33:37682/");
+  assert.equal(packet({code:"012345"}).code,"012345");
+});
+
+test("原桌再来 · 恢复公开广播、重新确认、释放离席者，重试不会覆盖新玩家",async t=>{
+  const ip="127.0.0.2";
+  const ads=[];
+  t.mock.method(discovery,"interfaces",()=>[{address:ip}]);
+  t.mock.method(discovery,"privateIP",ip=>ip.startsWith("127."));
+  t.mock.method(discovery,"advertise",async getSummary=>{
+    const ad={ended:false,getSummary,close(){this.ended=true;}};
+    ads.push(ad);
+    return ad;
+  });
+  const core={...fixture,act(s,i,a){
+    return {...fixture.act(s,i,a),phase:"end",results:s.players.map((_,seat)=>({
+      seat,total:100-seat,rank:seat+1,won:!seat
+    }))};
+  }};
+  const {server,dataDir}=await tempHost(t,{loopbackLAN:false,core});
+  const owner=await api(server.url,create(3));
+  const host = request=>api(server.url,{token:owner.token,...request});
+  const address=owner.links[0];
+  const alice=await api(address,{op:"join",profile:profile(1)});
+  const bob=await api(address,{op:"join",profile:profile(2)});
+  const asAlice = request=>api(address,{token:alice.token,...request});
+  const oldReady={op:"ready",ready:true,id:random()};
+  await asAlice(oldReady);
+  await api(address,{op:"ready",token:bob.token,ready:true});
+  const started=await host({op:"start"});
+  assert.equal(ads.length,1);
+  assert.equal(ads[0].ended,true);
+  const finish=await host(play(started));
+  assert.equal(finish.room.phase,"end");
+  assert.equal(finish.save,null);
+  for(const name of ["room.json","room.previous.json"]) assert.equal(fs.existsSync(path.join(dataDir,name)),false);
+  assert.ok((await api(address,{op:"leave",token:bob.token})).ok);
+  const change={op:"rematch",id:random()};
+  assert.equal((await host({...change,ready:true})).code,"BAD_REQUEST");
+  assert.equal((await asAlice(change)).code,"FORBIDDEN");
+  const lobby=await host(change);
+  assert.equal(ads.length,2);
+  assert.equal(ads[1].getSummary().code,owner.room.code);
+  assert.equal(ads[1].getSummary().free,1);
+  assert.deepEqual(lobby.room.seats.map(s=>s.kind),["host","guest","open"]);
+  assert.equal((await api(address,{op:"poll",token:bob.token})).code,"AUTH");
+  const next=await api(address,{op:"join",profile:profile(2)});
+  assert.equal(next.previousResult,undefined);
+  assert.equal(next.me,2);
+  assert.deepEqual((await asAlice({op:"poll"})).previousResult,{
+    gameNo:1,total:99,rank:2,won:false,enterprise:false,infected:false
+  });
+  assert.equal((await asAlice(oldReady)).code,"STALE");
+  assert.equal((await host({op:"start"})).code,"STALE");
+  const planRev=lobby.room.planRev;
+  assert.equal((await asAlice({op:"start",planRev})).code,"FORBIDDEN");
+  await asAlice({op:"ready",ready:true,planRev});
+  assert.equal((await host({op:"start",planRev})).code,"NOT_READY");
+  const retry=await host(change);
+  assert.equal(retry.room.seats[1].ready,true);
+  assert.equal(retry.room.seats[2].kind,"guest");
+  assert.equal(retry.room.gameNo,2);
+  const disband=await host({op:"disband"});
+  assert.equal(disband.room,null);
+  assert.equal(disband.save,null);
+  assert.equal(ads[1].ended,true);
+  await assert.rejects(api(address,{op:"hello"}));
+});
+
+test("散桌清理失败时保留主机、联机访问与主存档，修复后安全重试",async t=>{
+  const errors=[];
+  const {server,dataDir}=await tempHost(t,{onError:e=>errors.push(e)});
+  const owner=await api(server.url,create(2));
+  const req={op:"disband",roomId:owner.room.id,token:owner.token};
+  const backup=path.join(dataDir,"room.previous.json");
+  fs.mkdirSync(backup);
+  assert.equal((await api(server.url,req)).code,"SAVE");
+  assert.equal(errors.length,1);
+  assert.equal((await api(owner.links[0],{op:"hello"})).room.id,owner.room.id);
+  assert.ok(fs.existsSync(path.join(dataDir,"room.json")));
+  fs.rmdirSync(backup);
+  assert.equal((await api(server.url,req)).save,null);
+  assert.equal(fs.existsSync(path.join(dataDir,"room.json")),false);
+  assert.equal((await api(server.url,{op:"resume"})).code,"NO_SAVE");
 });

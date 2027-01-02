@@ -9,8 +9,8 @@ const host = require("../host/session.js");
 const core = require("../core/engine.js");
 const home = "http://127.0.0.1:37682/";
 const peer = "http://192.168.4.21:37682/";
-const profile = {name:"银 & 雪🌙", avatar:5, color:4};
-const previous = {name:"旧档案", avatar:1, color:2};
+const profile = {name:"银 & 雪🌙", avatar:5, color:4, title:"初来乍到"};
+const previous = {name:"旧档案", avatar:1, color:2, title:"初来乍到"};
 const dataKey = "nomad.v1.profile";
 const fragment = value => "#profile=" + encodeURIComponent(JSON.stringify(value));
 
@@ -27,7 +27,7 @@ async function page(url, saved) {
   const session = host.create({core, seed:()=>3, token:()=>crypto.randomUUID().replaceAll("-","")});
   if (!local) session.handle({op:"create", size:2, profile:previous, open:true}, {local:true});
   const room = {id:"1234567890abcdef", name:"测试桌", size:2, free:1, rev:1,
-    version:1, phase:"lobby", open:true, url:peer};
+    version:1, release:"0.1.6", code:"100234", phase:"lobby", open:true, url:peer};
   const context = vm.createContext({
     location, history:{replaceState(_state, _title, path) {location.href=new URL(path,location).href;}},
     localStorage:{getItem:k=>storage.get(k), setItem:(k,v)=>storage.set(k,v), removeItem:k=>storage.delete(k)},
@@ -44,24 +44,26 @@ async function page(url, saved) {
   });
   context.window = context;
   const load = file => vm.runInContext(fs.readFileSync(path.join(__dirname,"..",file),"utf8"),context,{filename:file});
-  for (const file of ["core/data.js","kit.js","lan.js","welcome.js","app.js"]) load(file);
+  for (const file of ["core/data.js","kit.js","lan.js","welcome.js","profiles.js","updates.js","app.js"]) load(file);
   await new Promise(resolve => setImmediate(resolve));
   const {S,handlers:h} = context.FrontierUI;
   return {S,h,calls,location,storage,visits,els,qr};
 }
 
-test("手填和搜索仅沿用已保存的三个公开字段，扫码仍是纯地址", async () => {
+test("手填和搜索沿用四个公开字段和完整版本号，扫码仍是纯地址", async () => {
   const sender = await page(home,{...profile, token:"private", state:{save:true}});
   await sender.h.lan();
   await sender.h.lnScan();
-  assert.match(sender.els.root.innerHTML,/将沿用游戏昵称/);
+  assert.match(sender.els.root.innerHTML,/玩家名片保存在本机/);
   sender.h.lnGo();
   sender.h.lnVisit(peer);
-  assert.deepEqual(sender.visits,[peer+fragment(profile), peer+fragment(profile)]);
+  const visit = peer+fragment({...profile,release:"0.1.6"});
+  assert.deepEqual(sender.visits,[visit,visit]);
+  assert.ok(!visit.includes(JSON.parse(sender.storage.get("nomad.v1.localProfiles")).active));
 
   const guest = await page(sender.visits[0],previous);
   assert.equal(guest.location.href,peer);
-  assert.deepEqual(guest.calls,[{req:{op:"hello"}, hash:""}]);
+  assert.deepEqual(guest.calls,[{req:{op:"hello",release:"0.1.6"}, hash:""}]);
   assert.deepEqual({...guest.S.profile},profile);
   assert.match(guest.els.root.innerHTML,/银 &amp; 雪🌙/);
   assert.deepEqual(JSON.parse(guest.storage.get(dataKey)),previous);
@@ -112,8 +114,19 @@ test("无效、越界、额外字段与非私网来源的档案片段会被清�
   ].map(fragment)];
   for (const url of [...bad.map(hash=>peer+hash),home+fragment(profile),"http://203.0.113.8/"+fragment(profile)]) {
     const guest = await page(url,previous);
-    assert.equal(guest.calls[0].hash,"");
+    assert.equal(guest.location.hash,"");
     assert.deepEqual({...guest.S.profile},previous);
     assert.deepEqual(JSON.parse(guest.storage.get(dataKey)),previous);
+  }
+});
+
+test("携带旧客户端名片的链接不使用房主脚本绕过版本检查", async () => {
+  for (const carried of [{name:profile.name,avatar:5,color:4}, {...profile,release:"0.1.5"}]) {
+    const guest=await page(peer+fragment(carried),previous);
+    assert.equal(guest.location.hash,"");
+    assert.equal(guest.S.modal,"mismatch");
+    assert.equal(guest.calls.length,0);
+    await guest.h.lnEnter();
+    assert.equal(guest.calls.length,0);
   }
 });

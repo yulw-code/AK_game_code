@@ -40,7 +40,7 @@ function engine(echo = false) {
   };
 }
 const command = (body, local = true) => ({
-  mode: "request", local, request: body, tokens: [token(), token()], seed: 123, links: []
+  mode: "request", local, request: {release:"0.1.6", ...body}, tokens: [token(), token()], seed: 123, links: []
 });
 const profile = {name: "琥珀🌇 ' 本地", avatar: 1, color: 2};
 const create = command({op: "create", profile, size: 2, open: true, levels: ["open"]});
@@ -80,6 +80,28 @@ test("Android can safely suspend, resume privately and retain intact identifiers
   assert.equal(resume.open, false);
   assert.equal(resume.response.room.seats[1].name, "访客");
   assert.equal(again(command({op:"hello"},false)).response.ok, false);
+});
+
+test("Android rejects mixed builds, removes suspended recoveries and refuses stale disbands", () => {
+  const dispatch = engine();
+  dispatch({mode:"init"});
+  const lobby = dispatch(create);
+  assert.equal(lobby.response.release, "0.1.6");
+  assert.match(lobby.advert.code, /^[0-9]{6}$/);
+  assert.equal(lobby.advert.release, lobby.response.release);
+  for (const release of [undefined, "0.1.5", "0.1.6-beta", "0.1.7"]) {
+    const result = dispatch(command({op:"join",profile,release},false));
+    assert.equal(result.response.code, "VERSION");
+    assert.equal(result.response.release, "0.1.6");
+    assert.equal(result.changed, false);
+  }
+  const restart = engine();
+  restart({mode:"init",saved:lobby.save});
+  assert.equal(restart(command({op:"disband",roomId:"old"})).response.ok, false);
+  const discard = restart(command({op:"disband",roomId:lobby.advert.id}));
+  assert.equal(discard.changed, true);
+  assert.equal(discard.save, null);
+  assert.equal(restart(command({op:"hello"})).response.save, null);
 });
 
 test("Android private disk-save bridge handles long UTF-8 data and emoji boundaries", () => {

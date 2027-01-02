@@ -85,7 +85,16 @@ function openAt(dir, portable, notice) {
     return createHost(null);
   }
   function write(saved) {
-    if (!saved) return;
+    if (!saved) {
+      // Clearing must never resurrect a finished/disbanded table through backup
+      // fallback. If removing the backup fails, the current save remains intact.
+      for (const target of [backup, file]) {
+        try { fs.unlinkSync(target); }
+        catch (e) { if (e.code !== "ENOENT") throw e; }
+      }
+      previousText = undefined;
+      return;
+    }
     const text = JSON.stringify(saved);
     if (text === previousText) return;
     if (previousText) replace(backup, previousText);

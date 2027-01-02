@@ -1,26 +1,29 @@
-# 局域网主机接口 v1
+# 局域网主机接口 v1 · 发行版 v0.1.6
 
 一次运行只托管一桌。Windows 客户端从本地文件加载界面，进入联机大厅才启动 `desktop.cjs --ipc`。本机指令经 WebView2 消息和子进程管道传送。安卓本机走受来源限制的 WebMessagePort。两端在单机和未开放的房间里均不需要回环监听。开发时才手动执行 `node game/host/server.cjs --port 37682` 启动回环 HTTP，浏览器访问终端输出的地址。
 
 ## 网页调用
 
-局域网访客和开发版网页使用同源 `POST /api`，`Content-Type: application/json`。本机和访客请求体均限 16 KiB。席位令牌只放请求体。正式客户端使用私有通道，房主凭据不会交给访客网页。所有应答为 JSON，务必检查 `ok`。失败示例 `{ok:false,code:"STALE",error:"局面已更新，请刷新后重试"}`。会话失效的 code 是 `AUTH`，房间已关闭是 `CLOSED`。选择其他主机时先校验 IPv4 与端口，再从对应网页同源加入。
+Windows 和 Android 客户端留在安装包自己的页面，通过本机桥 `{op:"lanRequest",url:"http://192.168.1.8:37682/",body:{op:"hello",release:"0.1.6"}}` 访问房主。浏览器访客和开发版网页使用同源 `POST /api`，`Content-Type: application/json`。本机和访客请求体均限 16 KiB。席位令牌只放请求体。正式客户端使用私有通道，房主凭据不会交给访客网页。所有应答为 JSON，务必检查 `ok`。失败示例 `{ok:false,code:"STALE",error:"局面已更新，请刷新后重试"}`。会话失效的 code 是 `AUTH`，房间已关闭是 `CLOSED`。连接前先校验局域网 IPv4 与端口，再请求 `hello` 核对发行版本。
 
-不得向 URL 写入令牌、私有牌面或存档。手填地址或从附近房间加入时，客户端可用临时 `#profile=` 片段沿用已保存的公开昵称、头像和棋子颜色。网页读取后移除片段。二维码和分享地址始终只包含房间入口。
+每个访客请求，包括 `hello`、`join`、`poll` 和重连，必须在请求体顶层携带 `release:"0.1.6"`。成功的房间回复含同一字段，房间摘要和发现广播也提供该值。缺少或不完全相等时主机返回 `{ok:false,code:"VERSION",release:"0.1.6",error:"…"}`。旧主机没有 `release`，客户端应阻止入座。不要使用 `version:1` 判断是否能加入，它仅表示接口结构版本。房主本机可省略 `release`。
 
-公开摘要 `{id,name,size,free,phase,open,version:1,rev,round,enterprise?,planRev?}`。phase 为 lobby、playing 或 end。size 为 2 至 4。free 仅在大厅统计真人空位，开局后为 0。id 为本局标识，rev 是递增局面版本，planRev 是房主上次更改拓荒计划时的 rev，缺省为 0。成功响应有 `{ok:true,local,links,room,save}`。local 表示本机请求。room 是当前摘要或 null，save 是存档摘要或 null，只有本机可见 save。只有已开放的等候室向房主返回非空 links 地址数组。对局开始后 links 始终为 `[]`，即使 `room.open` 为 true。
+不得向 URL 写入令牌、私有牌面或存档。网页跳转时可用临时 `#profile=` 片段沿用公开昵称、头像、棋子颜色、称号和发行版号。网页读取后移除片段。二维码和分享地址始终只包含房间入口。
 
-认证成功时同一回复另有 `token`、`me`、`game`，且 room 增加 `seats`。me 为 0 开始的席位，0 是房主。game 为自己的 `FrontierCore.view` 结果，尚未开局时是 null。每一席为 `{name,avatar,color,bot,difficulty,kind,ready,online,reserved}`。kind 为 host、guest、bot、open。avatar 和 color 为 0 到 5 整数，冲突颜色自动调整。difficulty 的 easy、normal、hard 分别对应入门、标准、困难。房间摘要及发现广播仅携带已启用的布尔标记。基础局两者均省略，企业局附带 `enterprise:true`，《感染者》局同时附带 `enterprise:true` 和 `infected:true`。online 仅用最近一次轮询时间判断，不驱逐断线者。reserved 表示原玩家凭据保留中。
+公开摘要 `{id,name,size,free,phase,open,version:1,release,code,gameNo,rev,round,enterprise?,infected?,planRev?}`。phase 为 lobby、playing 或 end。size 为 2 至 4。free 仅在大厅统计真人空位，开局后为 0。id 为房间标识，gameNo 是本桌局次，从 1 开始。code 是六位数字字符串，可以带前导零。客户端在同一次局域网发现中按房间码筛选，重码时需进一步选择主机地址。房间码是公开搜索条件，不能代替席位凭据。rev 是递增局面版本，planRev 是房主上次更改拓荒计划或原桌再来的 rev，缺省为 0。成功响应有 `{ok:true,local,links,room,save,release}`。local 表示本机请求。room 是当前摘要或 null，save 是存档摘要或 null，只有本机可见 save。只有已开放的等候室向房主返回非空 links 地址数组。对局开始后 links 始终为 `[]`，即使 `room.open` 为 true。
+
+认证成功时同一回复另有 `token`、`me`、`game`，且 room 增加 `seats`。me 为 0 开始的席位，0 是房主。game 为自己的 `FrontierCore.view` 结果，尚未开局时是 null。每一席为 `{name,avatar,color,title,bot,difficulty,kind,ready,online,reserved}`。kind 为 host、guest、bot、open。avatar 和 color 为 0 到 5 整数，冲突颜色自动调整。difficulty 的 easy、normal、hard 分别对应入门、标准、困难。房间摘要及发现广播仅携带已启用的布尔标记。基础局两者均省略，企业局附带 `enterprise:true`，《感染者》局同时附带 `enterprise:true` 和 `infected:true`。online 仅用最近一次轮询时间判断，不驱逐断线者。reserved 表示原玩家凭据保留中。
 
 | op | 其他请求键 | 效果 |
 |---|---|---|
 | hello | 无 | 获取当前公开摘要和本机的存档摘要 |
 | discover | 无 | 仅本机。返回 `{ok:true,rooms:[{...摘要,url}]}` |
-| create | profile、name、size、open、levels，可带 id、enterprise 和 infected | 仅本机，创建大厅。profile 为 `{name,avatar,color}`，name 为房间名，levels 是按席位顺序**不含房主**的 size-1 项数组，每项为 open、easy、normal、hard。默认全 open。布尔值 `enterprise:true` 开启同盒企业扩展 |
+| create | profile、name、size、open、levels，可带 id、enterprise 和 infected | 仅本机，创建大厅。profile 为 `{name,avatar,color,title?}`，称号至多 16 个字符，name 为房间名，levels 是按席位顺序**不含房主**的 size-1 项数组，每项为 open、easy、normal、hard。默认全 open。布尔值 `enterprise:true` 开启同盒企业扩展 |
 | join | profile，可带 roomId、id | 只在开局前加入大厅空位并获取令牌。roomId 防止误入另一局 |
 | resume | 可带 roomId、open 布尔值 | 仅本机，找回当前房主身份或载入上次挂起的联机房间。恢复挂起房间时默认关闭网络。只有 save.canReconnect 等于 true 时才可用 open:true 恢复原玩家的连接 |
 | poll | token | 刷新当前席位。建议前台每 1–2 秒 |
 | plan | token、id、enterprise 布尔值、planRev，可带 infected 布尔值 | 仅本机房主在大厅调整拓荒计划。实际改变玩法时，所有真人访客须重新准备 |
+| profile | token、profile，可带 id、roomId | 在大厅更新自己的名片，颜色冲突自动调整，访客修改后本人需要重新准备 |
 | ready | token、ready 布尔值、planRev | 大厅访客确认当前计划并准备。取消准备时可省略 planRev |
 | seat | token、seat、level | 房主更改其他席位。大厅的 level 为 open、easy、normal、hard，可移出真人。对局中可把掉线者改为电脑，原玩家仍能用席位令牌恢复控制 |
 | lan | token、open 布尔值 | 只在等候室中由房主开放或关闭 LAN。关闭后保留席位 |
@@ -28,7 +31,9 @@
 | act | token、rev、id、action | 必填 rev 为 room.rev，id 为新请求唯一字符串，action 是 `{id:选项ID}`。同一命令重试复用原请求 id。版本冲突后 poll 并重新选择 |
 | leave | token | 访客离开。大厅变为空位，对局中由电脑托管，原凭据保留 |
 | reclaim | token，可带 seat | 原玩家取回托管席位，房主可指定 seat 交还控制 |
-| close | token | 房主挂起，关闭远程访问。保存最近一局，可用 resume 恢复 |
+| rematch | token，可带 id、roomId | 仅房主可在结算后回到原桌大厅。保留现有席位，所有访客重新准备 |
+| disband | 活动桌传 token，中断恢复传 roomId | 仅本机房主可解散牌桌或放弃恢复。清除本局进度和备用记录 |
+| close | token | 内部中断挂起接口，关闭远程访问。已结束的牌局不会保留 |
 
 ## 拓荒计划
 
@@ -46,13 +51,19 @@ const change = {op:"plan", token, id, enterprise:true, infected:true, planRev}
 
 若回复 `STALE`，先 `poll` 并显示新玩法，等待用户重新确认。不要用新版本自动代替用户确认。网络中断时可原样重试已提交的 `plan`，主机返回最新状态。复用同一请求编号更改开关或版本会收到 `DUPLICATE`。访客对旧计划的准备确认即使原样重发也会在大厅收到 `STALE`。
 
+## 散桌与原桌再来
+
+牌局结束时，主机立即清除恢复文件，在当前进程中继续提供结算画面。房主解散房间后收回所有席位与局域网入口。临时恢复只服务于中断，不提供云存档或已完成比赛的读档。
+
+`rematch` 复用房间 id、原凭据、座位、电脑设置和拓荒计划，增加 gameNo 并刷新 planRev。退出结算桌的访客让出座位，未离席者重新确认。若房间原本保持网络开放，重新启用 UDP 广播。访客来不及轮询上一局结算时，原凭据的认证回复含本人 `previousResult:{gameNo,total,rank,won,enterprise,infected}`。按房间 id 和局次去重写入本地统计。这份回执只留在内存中，公开摘要和接替原座位的新玩家均无法取得。不要发送本地档案 ID、生涯成绩或个性签名。
+
 ## 开局与恢复
 
 只有联机大厅能创建新房间。主机仅接受 create 所列字段。单机状态不会上传。携带 `snapshot`、`import`、`invite` 或 `invites` 的旧请求，以及同名操作和 `share` 操作，均返回 `FORBIDDEN`。旧版联机存档继续沿用已有真人凭据和牌局进度。读取时丢弃待用邀请，已开局时也丢弃入座票据。
 
 开局后停止 UDP 发现和二维码、地址分享。仅在已有原访客凭据且房间原先开放时保留网络监听。通过 `join` 新入座或重放旧入座编号会得到 `PHASE`，房间未开放时得到 `CLOSED`。房主在局内不能调用 `lan` 切换网络，也不能将电脑改为真人空位。原玩家凭据可在托管后继续使用，原生电脑只可调整难度。
 
-房主挂起后从首页联机大厅恢复。仅已挂起、已开局且含原访客凭据的存档返回 `save.canReconnect:true`，包括有保留席位或已经结算的桌。此时可选 `{op:"resume",roomId:save.id,open:true}` 恢复联机，原玩家使用原浏览器、原地址和原令牌重连。若仅本机恢复或未开局，省略 open，等候室可再通过 lan 开放。没有重连凭据时请求恢复联机返回 `PHASE`。roomId 不匹配返回 `CLOSED`。当前房间已载入时重复 resume 只会找回房主身份，试图改变 open 值会收到 `PHASE`。
+房主挂起后从首页联机大厅恢复。仅已挂起、已开局且含原访客凭据的存档返回 `save.canReconnect:true`，包括有托管保留席位的未结束牌局。此时可选 `{op:"resume",roomId:save.id,open:true}` 恢复联机，原玩家使用原浏览器、原地址和原令牌重连。若仅本机恢复或未开局，省略 open，等候室可再通过 lan 开放。没有重连凭据时请求恢复联机返回 `PHASE`。roomId 不匹配返回 `CLOSED`。当前房间已载入时重复 resume 只会找回房主身份，试图改变 open 值会收到 `PHASE`。
 
 有副作用的请求建议带随机 `id`，可用 `crypto.getRandomValues` 生成 16 字节后编码成 32 位十六进制串。大厅初次加入没有 token，开局前只有此类随机串或 UUID 才支持取回首次加入的应答，需按凭据保护。对局命令另按席位保存最近 96 笔请求号，重复的命令返回最新视图，不重复结算。
 
@@ -76,9 +87,9 @@ host.advertise()    // 仅已开放的等候室返回公开摘要，其余情况
 host.exportSave()   // JSON 可序列化存档对象或 null，仅存应用私有目录
 ```
 
-监听器根据连接来源设置 local，不能信任请求体传入的值。links 为本机候选地址。开放失败要关闭监听、回滚 open 并向 UI 返回可读错误。请求前后比较 `host.revision()`，若有变化则采用临时文件替换存档。即使 `room.rev` 相同，主机也可能需要保存 `plan` 重试记录。禁止保存到公开静态目录。应用恢复存档后需手动 resume。
+监听器根据连接来源设置 local，不能信任请求体传入的值。links 为本机候选地址。开放失败要关闭监听、回滚 open 并向 UI 返回可读错误。请求前后比较 `host.revision()`，若有变化且 `host.exportSave()` 为对象则采用临时文件替换存档。变化后明确返回 null 表示需清除恢复文件及其备份。即使 `room.rev` 相同，主机也可能需要保存 `plan` 重试记录。禁止保存到公开静态目录。应用恢复存档后需手动 resume。
 
-UDP 发现端口 37683。主机只在等候室开放时响应 ASCII `FRONTIER_DISCOVER_1`，向发包端口单播 UTF-8 JSON `{type:"FRONTIER_ROOM_1",port:37682,...host.advertise()}`。接收端使用报文来源 IP 和已校验的端口拼接 url。HTTP 默认端口 37682。发现失败仍可手填内网 URL。
+UDP 发现端口 37683。主机只在等候室开放时响应 ASCII `FRONTIER_DISCOVER_1`，向发包端口单播 UTF-8 JSON `{type:"FRONTIER_ROOM_1",port:37682,...host.advertise()}`。接收端使用报文来源 IP 和已校验的端口拼接 url。校验并保留 release、code 和 gameNo，不为缺少发行版本的旧主机填充当前版本。HTTP 默认端口 37682。发现失败仍可手填内网 URL。
 
 ## 存档与出错处理
 

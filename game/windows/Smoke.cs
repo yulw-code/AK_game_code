@@ -45,7 +45,9 @@ namespace FrontierTable
             req.KeepAlive = true;
             req.Referer = referer ?? url;
             req.ContentType = "application/json";
-            byte[] bytes = Encoding.UTF8.GetBytes(Json.Serialize(data));
+            var request = Json.Deserialize<Map>(Json.Serialize(data));
+            if (new Uri(url).Host == "127.0.0.2") request["release"] = "0.1.6";
+            byte[] bytes = Encoding.UTF8.GetBytes(Json.Serialize(request));
             req.ContentLength = bytes.Length;
             using (var output = req.GetRequestStream()) output.Write(bytes, 0, bytes.Length);
             using (var res = req.GetResponse())
@@ -287,7 +289,9 @@ namespace FrontierTable
                     lobby = Post(local, new { op = "lan", token = owner, open = true });
                     var links = (IList)lobby["links"];
                     Require(links.Count == 1 && (string)links[0] == remote, "Only loopback guest exposed");
-                    Post(remote, new { op = "hello" });
+                    var guestInfo = OfflineWindow.FetchJson(remote + "api", Json.Serialize(new { op = "hello", release = "0.1.6" }));
+                    Require((bool)guestInfo["ok"] && !(bool)guestInfo["local"] && (string)guestInfo["release"] == "0.1.6",
+                        "Packaged guest transport reads a versioned LAN response");
                     Post(local, new { op = "hello" });
                     Require(SpinWait.SpinUntil(delegate { return host.PageStarts >= 3; }, 2000) &&
                         host.OtherPage && host.PageStarts == 3, "An external local page is distinct from a LAN guest");

@@ -6,7 +6,7 @@
   const botNames=['灰隼','赤沙','琥珀','青桦','暮鸦','雾港'];
   const {faceNames}=F;
   const fileMode=location.protocol==='file:';
-    const version='0.1.5';
+  const version=F.version;
   // A short-lived title lets the desktop launcher find only the app window
   // it requested, even when Chrome hands the launch to a different process.
   const originalTitle=document.title;
@@ -34,7 +34,7 @@
   const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
   function profileButton(){
     const p=S.profile;
-    return btn('profile','',`${face(p.avatar)}<span><small>玩家档案</small><b>${esc(p.name)}</b></span>${icon('edit')}`,'profile-btn',false,'编辑玩家档案 · '+p.name);
+    return btn('profile','',`${face(p.avatar)}<span><small>拓荒者档案 · ${esc(p.title||"初来乍到")}</small><b>${esc(p.name)}</b></span>${icon('edit')}`,'profile-btn',false,'拓荒者档案 · '+p.name);
   }
   function topTools(){
     return `<div class="home-tools">${profileButton()}${document.fullscreenEnabled?ib('expand','切换全屏','full'):''}${ib('gear','游戏设置','open','settings')}</div>`;
@@ -44,20 +44,20 @@
     return btn(cmd,value,glyph+`<span><b>${title}</b><small>${subtitle}</small></span>`+icon('next'),'menu-btn '+(primary?'hot':''),false,title);
   }
   F.pages.home=()=>{
-    const recent=saves().find(x=>x.state.phase!=='end');
+    const history=saves(),recent=history.find(x=>x.state.phase!=='end');
     const active=recent?.state;
     return `<section class="home scenic enter">
       ${topTools()}
       <div class="main-menu">${logo}
         <div class="menu-stack">
           ${active?menu('load','resumeSolo','继续对局',`${active.infected?'感染者 · ':active.enterprise?'企业 · ':''}${active.players.length} 人桌　·　第 ${active.round} / 8 回合`,true,recent.slot):''}
-          ${menu('play','solo','单人开局','与电脑对局',!active)}
-          ${menu('lan','lan','局域网联机','创建房间或加入朋友')}
-          ${F.practice?btn('practice','',icon('cards')+'实操练习'+icon('next'),'glass home-practice'):''}
-          <div class="mini-row">${btn('open','saves',icon('save')+'本地存档','glass')}${btn('help','',icon('book')+'玩法指南','glass')}</div>
+          ${menu('play','solo','单人游戏','单人开局 · 与电脑对局',!active)}
+          ${menu('lan','lan','多人游戏','局域网 · 创建或加入房间')}
+          <div class="mini-row">${btn('help','',icon('book')+'规则与教学','glass')}${F.practice?btn('practice','',icon('cards')+'实操练习','glass'):btn('profile','',icon('people')+'拓荒者档案','glass')}</div>
+          ${history.length?btn('open','saves',icon('load')+'中断与旧版对局','glass history-link'):''}
         </div>
       </div>
-      <div class="home-foot"><span>本地试玩　/　${F.enterprise?'铸基者':'基础版'}　v${version}</span><span class="end-tools">${S.platform==='windows'?btn('quit','',icon('exit')+'退出游戏','link-light'):''}</span></div>
+      <div class="home-foot">${btn('changelog','',icon('log')+'v'+version+'　更新日志','link-light')}<span class="end-tools">${S.platform==='windows'?btn('quit','',icon('exit')+'退出游戏','link-light'):''}</span></div>
       </section>`;
   };
   F.pages.setup=()=>{
@@ -108,7 +108,7 @@
     S.levelSeat=+i;S.levels[i-1]=level;set('levels',S.levels);F.render();
   };
   H.solo=()=>{S.mode='solo';S.plan=F.plans?.read()||{};F.go('setup')};
-  H.home=()=>{F.practice?.clear();F.lan?.idle?.();S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.teaching=false;S.lastReplay=null;S.mode='solo';F.go('home')};
+  H.home=()=>{F.practice?.clear();F.lan?.idle?.();S.sheet='';S.focus=S.pick=null;S.local=S.v=null;S.teaching=false;S.lastReplay=null;S.mode='solo';S.tutorialGame=false;S.matchId=null;F.go('home');F.notices?.home()};
   H.lan=()=>F.lan?.open();
   F.enterRegistration=()=>{
     if(!S.firstVisit||!F.pages.register)return false;
@@ -123,7 +123,7 @@
     const name=clean(profile.name);
     if(!name){toast('请填写昵称');$('registerName')?.focus();return}
     S.profile={name,avatar:profile.avatar,color:profile.color};
-    const stored=set('profile',S.profile);
+    const stored=F.saveIdentity?F.saveIdentity(S.profile):set('profile',S.profile);
     S.firstVisit=false;S.registration=null;
     if(S.remote){F.go('lan');F.lan.open()}
     else H.briefing();
@@ -136,22 +136,27 @@
     if(S.screen!=='briefing')return;
     if(mode==='guided')H.newSolo('guided');else H.home();
   };
-  H.profile=()=>{S.draft={...S.profile};F.open('profile')};
+  H.profile=()=>{S.addingProfile=false;S.draft={...S.profile};F.open('profile')};
   F.dialogs.profile=()=>{
     const d=S.draft;
-    return dialog('玩家档案',`<div class="identity-edit"><label>昵称<input id="nickname" type="text" autocomplete="off" maxlength="12" placeholder="输入昵称" value="${esc(d.name)}"></label>
+    return dialog(S.addingProfile?'新建档案':'拓荒者档案',`<div class="pf-layout"><div class="identity-edit"><label>昵称<input id="nickname" type="text" autocomplete="off" maxlength="12" placeholder="输入昵称" value="${esc(d.name)}"></label>${F.titleField?.()||''}
       <div class="profile-field"><span>头像　<small>${faceNames[d.avatar]}</small></span><div class="face-pick">${faceNames.map((v,i)=>btn('avatar',i,face(i),d.avatar===i?'selected':'',false,v,d.avatar===i)).join('')}</div></div>
-      <div class="profile-field"><span>棋子颜色　<small>${colorNames[d.color]}色</small></span><div class="swatches">${colors.map((v,i)=>btn('color',i,`<span style="background:${v}">${d.color===i?icon('tick'):''}</span>`,d.color===i?'selected':'',false,colorNames[i]+'色',d.color===i)).join('')}</div></div></div>`,
-      btn('dismiss','','取消','plain')+btn('saveProfile','','保存档案','gold'),'compact profile-editor');
+      <div class="profile-field"><span>棋子颜色　<small>${colorNames[d.color]}色</small></span><div class="swatches">${colors.map((v,i)=>btn('color',i,`<span style="background:${v}">${d.color===i?icon('tick'):''}</span>`,d.color===i?'selected':'',false,colorNames[i]+'色',d.color===i)).join('')}</div></div></div>${F.profilePanel?.()||''}</div>`,
+      (F.accountButton?.()||'')+btn('dismiss','','取消','plain')+btn('saveProfile','',S.addingProfile?'创建并使用':'保存档案','gold'),'profile-editor pf-dialog'+(S.addingProfile?' pf-new':''));
   };
   H.avatar=v=>{S.draft.avatar=+v;F.overlay()};
   H.color=v=>{S.draft.color=+v;F.overlay()};
   H.saveProfile=()=>{
+    if(S.modal!=='profile'||!S.draft)return;
     const name=clean($('nickname').value);
     if(!name){toast('请填写昵称');$('nickname').focus();return}
-    S.profile={...S.draft,name};S.firstVisit=false;
-    const ok=set('profile',S.profile);
+    const card={...S.draft,name};
+    const ok=F.saveIdentity?F.saveIdentity(card,S.addingProfile):set('profile',card);
+    if(!ok&&S.addingProfile)return toast('未能创建档案，请检查本地存储。');
+    if(!F.saveIdentity)S.profile=card;
+    S.firstVisit=false;S.addingProfile=false;
     S.modal=null;F.render();toast(ok?'档案已保存':'档案仅本次有效，浏览器未允许本地存储');
+    if(S.room?.phase==='lobby')return F.lan?.profileChanged?.();
   };
   document.addEventListener('input',e=>{if(e.target.id==='nickname')S.draft.name=e.target.value});
   F.dialogs.settings=()=>{
@@ -161,7 +166,8 @@
       ${row('motion','界面动效','菜单、卡牌与标记的过渡动画')}
       <div class="speed-setting"><b>对手行动演示</b>${tabs('playback',{normal:'正常',fast:'快速',manual:'手动',off:'关闭'},S.prefs.playback,'sm')}</div>
       ${row('confirm','地图操作确认','在地图上点选目标后先显示费用和结果')}
-      </div><div class="about">游城拓荒 · 铸基者　v${version}<br>本地试玩，使用项目内的规则书、实拍与宣传图。部分设施、事件和地图连接为试玩设计。</div>`,
+      ${row('updates','自动检查更新','进入主菜单时访问 GitHub，离线也可游玩')}
+      </div><div class="pf-update-actions">${btn('checkUpdate','','检查更新','plain')}${btn('changelog','','更新日志','plain')}</div><div class="about">游城拓荒 · 铸基者　v${version}<br>本地试玩，使用项目内的规则书、实拍与宣传图。部分设施、事件和地图连接为试玩设计。</div>`,
       (document.fullscreenEnabled?btn('full','',icon('expand')+'切换全屏','plain'):'')+btn('dismiss','','完成','gold'),'compact');
   };
   H.toggle=k=>{S.prefs[k]=!S.prefs[k];set('prefs',S.prefs);document.body.classList.toggle('still',!S.prefs.motion);F.overlay()};
@@ -173,14 +179,15 @@
       const dt=`${t.getMonth()+1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}`;
       return `<div class="saved-row">${face(v.players[0].avatar)}<span><b>${esc(v.players[0].name)} · ${v.players.length} 人桌</b><small>${v.infected?'感染者':v.enterprise?'企业扩展':'基础版'} · ${v.phase==='end'?'已结束':`第 ${v.round} / 8 回合`}　${dt}</small></span>${btn('resumeSolo',x.slot,v.phase==='end'?'结算':'继续','gold')}${ib('close','删除这份存档','deleteSave',x.slot)}</div>`;
     }).join('');
-    return dialog('本地存档',`${entries||'<p>还没有单人存档。开始对局后，每一步都会自动保存。</p>'}<p class="about">保留最近三局。联机对局由房主在局域网页面恢复。</p>`,'','compact');
+    return dialog('中断与旧版对局',`${entries||'<p>暂无中断的单人对局。</p>'}<p class="about">新对局仅保留中断进度。正常散桌或结算后清除，旧版存档可在此打开。</p>`,'','compact');
   };
   H.deleteSave=id=>F.ask('删除单人存档','这份存档将从当前设备移除，无法恢复。','删除',()=>{
     set('solo.'+id,null);S.modal='saves';F.render();
   },true);
   function save(){
     if(!S.local||S.practice)return;
-    const ok=set('solo.'+S.saveSlot,{time:Date.now(),slot:S.saveSlot,state:S.local,teaching:S.teaching});
+    if(S.local.phase==='end')return;
+    const ok=set('solo.'+S.saveSlot,{time:Date.now(),slot:S.saveSlot,state:S.local,teaching:S.teaching,matchId:S.matchId,tutorial:S.tutorialGame});
     if(!ok&&!S.warn){S.warn=true;toast('本地存储不可用。请勿关闭本次对局。',5000)}
     S.saved=ok;
   }
@@ -189,13 +196,15 @@
     // 企业家从末位开始选。先把电脑的选择演示给玩家，并将进度存到真人的第一个操作。
     const replay=initial.infected?F.playback?.capture(initial):null;
     const st=initial.infected?C.advanceBots(initial,replay?.observe):initial;
-    S.teaching=teaching;S.lastReplay=null;
-    S.mode='solo';S.saveSlot=slot;S.local=st;S.previous=null;S.zoom=1;S.v=null;save();
+    S.teaching=teaching;S.tutorialGame=teaching;S.matchId=F.newMatchId?.();S.lastReplay=null;
+    S.mode='solo';S.saveSlot=slot;S.saved=false;S.local=st;S.previous=null;S.zoom=1;S.v=null;save();
     F.syncGame(C.view(st,0),replay?.finish());
   }
   H.newSolo=mode=>{
     const teaching=mode==='guided';
     const all=saves(), free=[0,1,2].find(i=>!all.some(x=>x.slot===i));
+    const interrupted=all.find(x=>x.matchId&&x.state.phase!=='end');
+    if(interrupted)return F.ask('已有中断的对局','开启新局将清除上一局的临时进度。也可以返回首页继续对局。','散桌并开新局',()=>begin(interrupted.slot,teaching),true);
     if(free!==undefined){begin(free,teaching);return}
     const toReplace=all.slice().reverse().find(x=>x.state.phase==='end')||all[all.length-1];
     if(toReplace.state.phase==='end'&&!teaching)begin(toReplace.slot);
@@ -206,8 +215,8 @@
     if(!saved?.state){toast('没有找到这份存档');return}
     try{
       const st=C.advanceBots(saved.state),v=C.view(st,0);
-      S.teaching=!!saved.teaching;S.lastReplay=null;
-      S.mode='solo';S.saveSlot=+id;S.local=st;S.v=null;S.previous=null;S.zoom=1;save();
+      S.teaching=!!saved.teaching;S.tutorialGame=!!(saved.tutorial??saved.teaching);S.matchId=saved.matchId||(st.phase==='end'?null:F.newMatchId?.());S.lastReplay=null;
+      S.mode='solo';S.saveSlot=+id;S.saved=false;S.local=st;S.v=null;S.previous=null;S.zoom=1;save();
       F.syncGame(v);
     }catch{toast('这份存档无法读取。已为你保留原文件。',3800)}
   };
@@ -228,18 +237,18 @@
     }finally{S.busy=false}
   };
   H.undo=()=>{
-    if(!S.previous||S.mode!=='solo')return;
+    if(!S.previous||S.mode!=='solo'||S.local?.phase==='end')return;
     S.local=S.previous;S.previous=null;S.v=null;S.lastReplay=null;save();F.syncGame(C.view(S.local,0));toast('已回到上一步');
   };
   H.quit=()=>{
-    if(S.platform!=='windows'||S.remote)return;
-    const inSolo=S.mode==='solo'&&S.screen==='game'&&S.local;
+    if(S.platform!=='windows'||S.remote&&!F.lan?.appGuest?.())return;
+    const inSolo=S.mode==='solo'&&S.screen==='game'&&S.local&&!S.v?.results;
     if(inSolo&&!S.saved)save();
     if(inSolo&&!S.saved){
       F.ask('进度还未保存','这台设备没有成功写入存档。退出会丢失未保存的进度。','仍然退出',()=>F.lan.shutdown(),true);
       return;
     }
-    F.ask('退出游戏',S.mode==='lan'?'将保存并挂起房间，其他玩家会断开。可在联机大厅恢复。':
+    F.ask('退出游戏',S.mode==='lan'?(S.v?.results?'退出后将离开已结算的牌桌。':S.remote?'退出后可用原档案重连。':'房间会中断，其他玩家将断开。下次启动时可恢复。'):
       (inSolo?'本局进度已保存在这台设备上，下次可以继续对局。':S.practice?'退出后可以从选关页重新练习。':'确定关闭游戏窗口吗？'),S.practice?'退出游戏':'保存并退出',()=>F.lan.shutdown());
   };
   H.teach=()=>{
@@ -250,9 +259,11 @@
   H.exitMatch=()=>{
     if(S.practice)return H.practice();
     if(S.mode==='lan')return F.lan.exit();
-    save();
-    if(S.saved||S.v.phase==='end')H.home();
-    else F.ask('还没有存档','本地存储不可用，离开将丢失进度。','仍然离开',H.home,true);
+    if(S.v.phase==='end')return H.home();
+    F.ask('确认散桌？','本局尚未结束，散桌会清除本局进度，不计入生涯。','散桌并返回',()=>{
+      if(S.matchId&&get('solo.'+S.saveSlot)?.matchId===S.matchId)set('solo.'+S.saveSlot,null);
+      H.home();
+    },true);
   };
 
 
@@ -289,11 +300,11 @@
         ['鼠标和键盘','可拖动部署、调度、探索或移动到地图预览。按 M 看地图、H 看手牌、B 看供应、C 看城市、P 看玩家、L 看记录。盖牌时可在手牌页按数字选牌，再确认。']
       ],
       [
-        ['开一桌','在局域网页面创建房间，选好拓荒计划、真人和电脑席位。开放局域网后，同一可信网络的朋友可搜索、输入地址或扫码。','first'],
+        ['开一桌','在「多人游戏」中创建房间，选好拓荒计划、真人和电脑席位。开放局域网后，同版本好友可在同一局域网内搜索、输入房间码或地址，也可扫码。','first'],
         ['开局前确认','在大厅点「拓荒计划」查看本桌规则。房主调整扩展并确认后，其他玩家需要重新准备。开局后计划锁定。'],
         ['先组桌，再开始','单机局始终独立。朋友只能在联机大厅入座。开局后不再邀请新玩家，也不能替换电脑席位。'],
         ['开始','所有真人入座并准备后，由房主开始。每个人只看自己的盖牌和手牌。房主需保持游戏运行。'],
-        ['中断后','在联机大厅恢复原房间，允许原玩家重连。访客请用原来的设备、地址和浏览器返回。掉线的座位可交给电脑，稍后取回。'],
+        ['中断后','房主异常中断后可恢复原房间。主动散桌将清除本局进度。访客请用原来的设备、地址和浏览器返回。掉线的座位可交给电脑，稍后取回。'],
         ['首次连接','在 Windows 防火墙提示中只为信任的专用网络允许游戏。双方应连接同一个路由器，访客 Wi-Fi 可能会隔离设备。']
       ]
     ];
@@ -306,19 +317,19 @@
   F.dialogs.pause=()=>{
     const p=S.v;
     const item=(k,cmd,t,disabled=false,v='')=>btn(cmd,v,icon(k)+t,'plain',disabled);
-    return dialog('对局菜单',`<div class="pause-meta">${info('进度',`第 ${p.round} 回合`)}${info('模式',S.practice?'实操练习':S.mode==='solo'?`${p.players.length} 人 · 单机`:'局域网')}${info('存档',S.practice?'仅记录通关':S.mode==='lan'?'房主保存':S.saved?'已自动保存':'临时进度')}</div><div class="pause-grid">
+    return dialog('对局菜单',`<div class="pause-meta">${info('进度',`第 ${p.round} 回合`)}${info('模式',S.practice?'实操练习':S.mode==='solo'?`${p.players.length} 人 · 单机`:'局域网')}${info('存档',S.practice?'仅记录通关':p.results?'已结算':S.mode==='lan'?'房主临时保留':S.saved?'可中断恢复':'仅本次有效')}</div><div class="pause-grid">
       ${item('book','help','玩法指南')}${item('gear','open','设置',false,'settings')}${item('log','sheet','行动记录',false,'log')}
-      ${S.practice?item('load','practiceRetry','重新练习'):S.mode==='solo'?item('load','undo','撤回上一步',!S.previous):item('lan','manage','房间管理')}
+      ${S.practice?item('load','practiceRetry','重新练习'):S.mode==='solo'?item('load','undo','撤回上一步',!S.previous||p.phase==='end'):item('lan','manage','房间管理')}
       ${S.mode==='solo'&&p.phase!=='end'?item('book','teach',S.teaching?'关闭规则引导':'开启规则引导'):''}
       ${S.lastReplay&&F.playback?item('play','replayLast','回看对手行动'):''}
       ${S.platform==='windows'&&!S.remote?item('exit','quit','退出游戏'):''}
-    </div>`,btn('exitMatch','',S.practice?'返回选关':S.mode==='solo'?(S.saved?'保存并返回':'返回主菜单'):'离开房间','plain')+btn('dismiss','','继续对局','gold'),'compact');
+    </div>`,btn('exitMatch','',S.practice?'返回选关':S.mode==='solo'?(p.results?'返回主菜单':'散桌并返回'):S.me===0?'解散房间':'离开房间','plain')+btn('dismiss','','继续对局','gold'),'compact');
   };
   H.manage=()=>{S.modal=null;F.overlay();return F.lan.manage()};
   const previousDismiss=H.dismiss;
   H.dismiss=()=>{
     if(S.modal==='guide'){const m=S.beforeGuide;S.beforeGuide=null;F.open(m||null);return}
-    previousDismiss();
+    const modal=S.modal;F.notices?.skip();previousDismiss();F.notices?.dismissed(modal);
   };
   H.back=()=>{
     if(S.modal){H.dismiss();return true}
@@ -378,5 +389,6 @@
   const hostPage=fileMode||F.nativeDesktop||['127.0.0.1','localhost'].includes(location.hostname);
   if(windowId||F.nativeDesktop)S.platform='windows';
   if(!hostPage||!F.enterRegistration())F.render();
+  if(hostPage)F.notices?.home();
   if(F.lan?.init)Promise.resolve(F.lan.init()).catch(e=>{if(!fileMode)console.warn(e)});
 })();
